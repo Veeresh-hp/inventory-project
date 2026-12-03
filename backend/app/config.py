@@ -53,8 +53,13 @@ class Settings(BaseSettings):
 
     @property
     def effective_database_url(self) -> str:
-        if self.database_url.strip():
-            return self.database_url.strip()
+        url = self.database_url.strip()
+        if url:
+            if url.startswith("postgres://"):
+                url = "postgresql+psycopg://" + url[len("postgres://") :]
+            elif url.startswith("postgresql://"):
+                url = "postgresql+psycopg://" + url[len("postgresql://") :]
+            return url
         db_path = Path(__file__).resolve().parent.parent / "smartstock_erp.db"
         return f"sqlite:///{db_path.as_posix()}"
 
