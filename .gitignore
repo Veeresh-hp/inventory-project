@@ -1,0 +1,26 @@
+# Environment secrets (never commit real keys)
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# Local databases & Python artifacts
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Frontend build & dependencies
+frontend/node_modules/
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+.vercel/
+
+# Local OS / tooling artifacts
+.sf/
+v/
+*.log
