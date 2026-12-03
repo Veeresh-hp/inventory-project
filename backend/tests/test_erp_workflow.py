@@ -493,3 +493,42 @@ def test_option_a_categories_customers_stock_refs_reports_and_settings(client: T
 
     # Delete empty category succeeds
     assert client.delete(f"/api/inventory/categories/{cat_id}", headers=boss_hdr).status_code == 200
+
+    # 7. Manager can buy new stocks directly (both immediate stock-in & incoming PO)
+    direct_immediate = client.post(
+        "/api/purchases/direct-buy",
+        headers=manager_hdr,
+        json={
+            "product_name": "LENOVO ThinkBook Laptop",
+            "quantity": 3,
+            "unit_price": 45000.0,
+            "gst_rate": 18.0,
+            "shipping_charges": 0.0,
+            "supplier_name": "Lenovo Direct Store",
+            "warehouse_id": whs[0]["id"],
+            "storage_location_id": loc_id,
+            "receive_immediately": True,
+            "notes": "Urgent new stock purchase",
+        },
+    )
+    assert direct_immediate.status_code == 200, direct_immediate.text
+    di_json = direct_immediate.json()
+    assert di_json["status"] == "received"
+    assert di_json["grn_code"].startswith("GRN-")
+    prods_after_buy = client.get("/api/inventory/products?q=ThinkBook", headers=manager_hdr).json()
+    assert any(p["name"] == "LENOVO ThinkBook Laptop" and p["total_available"] == 3 for p in prods_after_buy)
+
+    direct_order = client.post(
+        "/api/purchases/direct-buy",
+        headers=manager_hdr,
+        json={
+            "product_id": prods_after_buy[0]["id"],
+            "product_name": prods_after_buy[0]["name"],
+            "quantity": 2,
+            "unit_price": 44000.0,
+            "supplier_name": "Amazon.in",
+            "receive_immediately": False,
+        },
+    )
+    assert direct_order.status_code == 200, direct_order.text
+    assert direct_order.json()["status"] == "ordered"

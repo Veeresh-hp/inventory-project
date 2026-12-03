@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CreditCard, FileText, PackageCheck } from "lucide-react";
+import { CreditCard, FileText, PackageCheck, Plus } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, downloadAuthenticatedFile } from "../lib/api";
@@ -15,6 +15,7 @@ import {
   Select,
 } from "../components/ui/primitives";
 import { StatusBadge } from "../components/shared/StatusBadge";
+import { DirectPurchaseModal } from "../components/shared/DirectPurchaseModal";
 
 export function PurchaseOrdersPage() {
   const { user } = useAuth();
@@ -23,6 +24,7 @@ export function PurchaseOrdersPage() {
 
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [buyModalOpen, setBuyModalOpen] = useState(false);
 
   const [grnTarget, setGrnTarget] = useState<PurchaseOrder | null>(null);
   const [grnForm, setGrnForm] = useState({
@@ -101,11 +103,18 @@ export function PurchaseOrdersPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold tracking-tight">Purchase Orders, Goods Receipts (GRN) & Payments</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Inventory updates automatically ONLY after physical goods are verified and received. Payments are never auto-disbursed.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Purchase Orders, Goods Receipts (GRN) & Payments</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Buy new stocks directly or receive approved Boss POs — inventory updates once verified.
+          </p>
+        </div>
+        {role === "admin" && (
+          <Button onClick={() => setBuyModalOpen(true)}>
+            <Plus className="h-4 w-4" /> Buy New Stock
+          </Button>
+        )}
       </div>
 
       <Card>
@@ -311,6 +320,12 @@ export function PurchaseOrdersPage() {
           </div>
         </form>
       </Modal>
+
+      <DirectPurchaseModal
+        open={buyModalOpen}
+        onClose={() => setBuyModalOpen(false)}
+        onSuccess={() => void load()}
+      />
     </div>
   );
 }

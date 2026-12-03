@@ -10,6 +10,7 @@ import {
   Plus,
   Search,
   Send,
+  ShoppingCart,
   Sparkles,
   Star,
   Store,
@@ -50,6 +51,7 @@ import {
   Textarea,
 } from "../components/ui/primitives";
 import { StatusBadge } from "../components/shared/StatusBadge";
+import { DirectPurchaseModal, type DirectBuyPrefill } from "../components/shared/DirectPurchaseModal";
 import type { NavTab } from "../components/layout/AppShell";
 
 interface SourcingPayload {
@@ -175,6 +177,8 @@ export function ProcurementWorkflowPage({ onNavigate }: { onNavigate: (tab: NavT
   });
 
   const [prModalOpen, setPrModalOpen] = useState(false);
+  const [buyModalOpen, setBuyModalOpen] = useState(false);
+  const [buyPrefill, setBuyPrefill] = useState<DirectBuyPrefill | null>(null);
   const [prTitle, setPrTitle] = useState("");
   const [prReason, setPrReason] = useState("");
   const [chosenSource, setChosenSource] = useState<{
@@ -240,6 +244,8 @@ export function ProcurementWorkflowPage({ onNavigate }: { onNavigate: (tab: NavT
       } else {
         setLiveData(null);
       }
+    } catch (err) {
+      toast("Failed to load sourcing details", err instanceof Error ? err.message : "Error", "error");
     } finally {
       setLoadingSourcing(false);
     }
@@ -606,9 +612,25 @@ export function ProcurementWorkflowPage({ onNavigate }: { onNavigate: (tab: NavT
             Real-time Google Shopping India prices alongside your warehouse stock & registered supplier
           </p>
         </div>
-        <Button variant="outline" onClick={() => setNewReqOpen(true)}>
-          <Plus className="h-4 w-4" /> New Request
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {role === "admin" && (
+            <Button
+              onClick={() => {
+                setBuyPrefill({
+                  product_id: sourcing?.request.product_id || null,
+                  product_name: sourcing?.request.requested_product_name || searchQuery.trim(),
+                  quantity: quickQty || 1,
+                });
+                setBuyModalOpen(true);
+              }}
+            >
+              <ShoppingCart className="h-4 w-4" /> Buy New Stock
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setNewReqOpen(true)}>
+            <Plus className="h-4 w-4" /> New Request
+          </Button>
+        </div>
       </div>
 
       {/* BuyHatke-Style Real-Time Search Bar */}
@@ -865,21 +887,41 @@ export function ProcurementWorkflowPage({ onNavigate }: { onNavigate: (tab: NavT
                           </div>
                         </div>
                         {role === "admin" && (
-                          <Button
-                            variant="success"
-                            onClick={() =>
-                              openSendToBoss({
-                                name: lowestLive.platform_name,
-                                unit_price: lowestLive.unit_price,
-                                gst_rate: lowestLive.gst_rate,
-                                shipping: lowestLive.shipping_charges,
-                                days: lowestLive.delivery_days,
-                                url: lowestLive.product_url,
-                              })
-                            }
-                          >
-                            <Send className="h-4 w-4" /> Send Deal to Boss
-                          </Button>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              variant="outline"
+                              onClick={() => {
+                                setBuyPrefill({
+                                  product_id: sourcing?.request.product_id || null,
+                                  product_name: sourcing?.request.requested_product_name || lowestLive.product_name,
+                                  quantity: chartQty,
+                                  unit_price: lowestLive.unit_price,
+                                  gst_rate: lowestLive.gst_rate,
+                                  shipping_charges: lowestLive.shipping_charges,
+                                  supplier_name: lowestLive.platform_name,
+                                  product_request_id: sourcing?.request.id || null,
+                                });
+                                setBuyModalOpen(true);
+                              }}
+                            >
+                              <ShoppingCart className="h-4 w-4" /> Buy Direct
+                            </Button>
+                            <Button
+                              variant="success"
+                              onClick={() =>
+                                openSendToBoss({
+                                  name: lowestLive.platform_name,
+                                  unit_price: lowestLive.unit_price,
+                                  gst_rate: lowestLive.gst_rate,
+                                  shipping: lowestLive.shipping_charges,
+                                  days: lowestLive.delivery_days,
+                                  url: lowestLive.product_url,
+                                })
+                              }
+                            >
+                              <Send className="h-4 w-4" /> Send Deal to Boss
+                            </Button>
+                          </div>
                         )}
                       </div>
                     )}
@@ -961,6 +1003,27 @@ export function ProcurementWorkflowPage({ onNavigate }: { onNavigate: (tab: NavT
                                       >
                                         Buy <ExternalLink className="h-3 w-3" />
                                       </a>
+                                    )}
+                                    {role === "admin" && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                          setBuyPrefill({
+                                            product_id: sourcing?.request.product_id || null,
+                                            product_name: sourcing?.request.requested_product_name || item.product_name,
+                                            quantity: chartQty,
+                                            unit_price: item.unit_price,
+                                            gst_rate: item.gst_rate,
+                                            shipping_charges: item.shipping_charges,
+                                            supplier_name: item.platform_name,
+                                            product_request_id: sourcing?.request.id || null,
+                                          });
+                                          setBuyModalOpen(true);
+                                        }}
+                                      >
+                                        Buy Stock
+                                      </Button>
                                     )}
                                     {role === "admin" && (
                                       <Button
@@ -1289,6 +1352,16 @@ export function ProcurementWorkflowPage({ onNavigate }: { onNavigate: (tab: NavT
           </div>
         </div>
       </Modal>
+
+      <DirectPurchaseModal
+        open={buyModalOpen}
+        onClose={() => setBuyModalOpen(false)}
+        prefill={buyPrefill}
+        onSuccess={() => {
+          void loadBase();
+          if (selectedReqId) void loadSourcing(selectedReqId);
+        }}
+      />
     </div>
   );
 }

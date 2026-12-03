@@ -20,12 +20,14 @@ from ..models import (
     PurchaseOrder,
     PurchaseRequest,
     PurchaseRequestItem,
+    StorageLocation,
     User,
     Vendor,
     VendorProduct,
 )
 from ..schemas import (
     ApprovalDecisionPayload,
+    DirectStockBuyCreate,
     GoodsReceiptCreate,
     PaymentCreate,
     PRDispatchPayload,
@@ -517,40 +519,35 @@ def create_purchase_order(
     return po
 
 
-@router.post("/orders/{po_id}/receive")
-def record_goods_receipt(
-    po_id: int,
-    payload: GoodsReceiptCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin")),
-):
-    """Business Rule #11: Update inventory ONLY after goods are physically received and verified."""
-    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).first()
-    if not po:
-        raise HTTPException(status_code=404, detail="Purchase order not found")
-    if po.created_by_id != current_user.id:
-        raise HTTPException(status_code=403, detail="This purchase order belongs to another manager")
-    if po.status == "received":
-        raise HTTPException(status_code=400, detail="Purchase order is already fully received")
-
+def _apply_goods_receipt(
+    db: Session,
+    *,
+    po: PurchaseOrder,
+    warehouse_id: int,
+    storage_location_id: int,
+    received_quantity: int,
+    damaged_quantity: int,
+    verification_notes: Optional[str],
+    current_user: User,
+) -> str:
+    """Apply physical receipt to a PO: auto-create SKU if new, add stock, update vendor pricing."""
     grn_code = f"GRN-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
     grn = GoodsReceipt(
         grn_code=grn_code,
         purchase_order_id=po.id,
-        warehouse_id=payload.warehouse_id,
-        storage_location_id=payload.storage_location_id,
-        received_quantity=payload.received_quantity,
-        damaged_quantity=payload.damaged_quantity,
+        warehouse_id=warehouse_id,
+        storage_location_id=storage_location_id,
+        received_quantity=received_quantity,
+        damaged_quantity=damaged_quantity,
         verified_by_id=current_user.id,
-        verification_notes=payload.verification_notes,
+        verification_notes=verification_notes,
     )
     db.add(grn)
 
-    po.received_quantity += payload.received_quantity
+    po.received_quantity += received_quantity
     po.status = "received" if po.received_quantity >= po.ordered_quantity else "partially_received"
 
-    # If PO was for a newly sourced product not yet in catalog, register it automatically on physical receipt!
-    if not po.product_id and payload.received_quantity > 0:
+    if not po.product_id and received_quantity > 0:
         existing_prod = (
             db.query(Product)
             .filter(Product.name.ilike(po.product_name.strip()))
@@ -589,25 +586,26 @@ def record_goods_receipt(
                     target_role="boss",
                     category="product_guidance",
                     title=f"New Product Received: {new_prod.name}",
-                    message=f"{payload.received_quantity} units received via {po.po_code}. Cost ₹{po.unit_price}, suggested sell ₹{suggested_sell}. Please review guidance.",
+                    message=f"{received_quantity} units received via {po.po_code}. Cost ₹{po.unit_price}, suggested sell ₹{suggested_sell}. Please review guidance.",
                     entity_type="product",
                     entity_id=new_prod.id,
                 )
 
-    if po.product_id and payload.received_quantity > 0:
+    if po.product_id and received_quantity > 0:
         execute_stock_movement(
             db,
             product_id=po.product_id,
-            storage_location_id=payload.storage_location_id,
+            storage_location_id=storage_location_id,
             transaction_type="received",
-            quantity=payload.received_quantity,
+            quantity=received_quantity,
             performed_by=current_user,
+            counterparty_name=po.supplier_name,
+            reference_code=grn_code,
             reason=f"Verified Goods Receipt {grn_code} against {po.po_code}",
             reference_type="goods_receipt",
             reference_id=po.id,
         )
 
-    # Update vendor product historical price if linked
     if po.vendor_id and po.product_id:
         vp = (
             db.query(VendorProduct)
@@ -632,11 +630,172 @@ def record_goods_receipt(
         user_id=current_user.id,
         category="goods_received",
         title=f"Goods Received & Verified: {po.po_code}",
-        message=f"{grn_code}: {payload.received_quantity} accepted ({payload.damaged_quantity} damaged) for {po.product_name}. Inventory updated.",
+        message=f"{grn_code}: {received_quantity} accepted ({damaged_quantity} damaged) for {po.product_name}. Inventory updated.",
         entity_type="purchase_order",
         entity_id=po.id,
     )
     log_audit(db, actor=current_user, action="goods_received", entity_type="goods_receipt", entity_id=po.id, details={"grn_code": grn_code})
+    return grn_code
+
+
+@router.post("/direct-buy")
+def manager_direct_buy_stock(
+    payload: DirectStockBuyCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Allow Managers to buy new or restock items directly (creating a PO, optionally receiving stock immediately)."""
+    gst_amt, total_amt = _calc_total(
+        payload.unit_price, payload.quantity, payload.gst_rate, payload.shipping_charges
+    )
+    pr_code = f"PR-DIR-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    pr = PurchaseRequest(
+        pr_code=pr_code,
+        product_request_id=payload.product_request_id,
+        requested_by_id=current_user.id,
+        title=f"Direct Purchase: {payload.quantity} x {payload.product_name.strip()}",
+        reason=payload.notes or "Direct manager stock purchase",
+        internal_stock_snapshot={},
+        comparison_summary={},
+        recommended_vendor_id=payload.vendor_id,
+        recommended_source_name=payload.supplier_name.strip(),
+        selected_vendor_id=payload.vendor_id,
+        selected_source_name=payload.supplier_name.strip(),
+        total_estimated_cost=total_amt,
+        regular_vendor_cost=total_amt,
+        expected_savings=Decimal("0.00"),
+        savings_percentage=Decimal("0.00"),
+        status="po_created",
+        submitted_at=datetime.now(timezone.utc),
+        decided_at=datetime.now(timezone.utc),
+    )
+    db.add(pr)
+    db.flush()
+
+    db.add(
+        PurchaseRequestItem(
+            purchase_request_id=pr.id,
+            product_id=payload.product_id,
+            product_name=payload.product_name.strip(),
+            quantity=payload.quantity,
+            unit_price=payload.unit_price,
+            gst_rate=payload.gst_rate,
+            shipping_charges=payload.shipping_charges,
+            total_cost=total_amt,
+        )
+    )
+    db.add(
+        ApprovalHistory(
+            purchase_request_id=pr.id,
+            actor_id=current_user.id,
+            action="direct_purchase",
+            selected_vendor_name=payload.supplier_name.strip(),
+            comments=payload.notes or "Purchased directly by Manager",
+        )
+    )
+
+    po_code = f"PO-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:5].upper()}"
+    po = PurchaseOrder(
+        po_code=po_code,
+        purchase_request_id=pr.id,
+        vendor_id=payload.vendor_id,
+        supplier_name=payload.supplier_name.strip(),
+        product_id=payload.product_id,
+        product_name=payload.product_name.strip(),
+        ordered_quantity=payload.quantity,
+        received_quantity=0,
+        unit_price=payload.unit_price,
+        gst_amount=gst_amt,
+        shipping_charges=payload.shipping_charges,
+        total_amount=total_amt,
+        expected_delivery_date=payload.expected_delivery_date or (date.today() if payload.receive_immediately else date.today() + timedelta(days=3)),
+        status="ordered",
+        payment_status="unpaid",
+        created_by_id=current_user.id,
+        notes=payload.notes or "Direct stock purchase",
+    )
+    db.add(po)
+    if payload.product_request_id:
+        req = db.query(ProductRequest).filter(ProductRequest.id == payload.product_request_id).first()
+        if req:
+            req.status = "completed"
+    db.flush()
+
+    grn_code = None
+    if payload.receive_immediately:
+        loc = None
+        if payload.storage_location_id:
+            loc = db.query(StorageLocation).filter(StorageLocation.id == payload.storage_location_id).first()
+        if not loc:
+            loc = db.query(StorageLocation).filter(StorageLocation.is_active == True).first()
+        if not loc:
+            raise HTTPException(status_code=400, detail="No active warehouse storage bin found to receive stock")
+        grn_code = _apply_goods_receipt(
+            db,
+            po=po,
+            warehouse_id=payload.warehouse_id or loc.warehouse_id,
+            storage_location_id=loc.id,
+            received_quantity=payload.quantity,
+            damaged_quantity=0,
+            verification_notes=payload.notes or f"Immediate stock-in via direct purchase {po_code}",
+            current_user=current_user,
+        )
+
+    create_in_app_notification(
+        db,
+        target_role="boss",
+        category="po_update",
+        title=f"Manager Purchased Stock: {po_code}",
+        message=f"{current_user.full_name} ordered {payload.quantity} x {payload.product_name.strip()} from {po.supplier_name} (Total ₹{total_amt}).",
+        entity_type="purchase_order",
+        entity_id=po.id,
+    )
+    log_audit(
+        db,
+        actor=current_user,
+        action="direct_stock_purchase",
+        entity_type="purchase_order",
+        entity_id=po.id,
+        details={"po_code": po_code, "received_immediately": payload.receive_immediately},
+    )
+    db.commit()
+    db.refresh(po)
+    return {
+        "id": po.id,
+        "po_code": po.po_code,
+        "status": po.status,
+        "product_id": po.product_id,
+        "grn_code": grn_code,
+        "total_amount": float(po.total_amount),
+    }
+
+
+@router.post("/orders/{po_id}/receive")
+def record_goods_receipt(
+    po_id: int,
+    payload: GoodsReceiptCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin")),
+):
+    """Business Rule #11: Update inventory ONLY after goods are physically received and verified."""
+    po = db.query(PurchaseOrder).filter(PurchaseOrder.id == po_id).first()
+    if not po:
+        raise HTTPException(status_code=404, detail="Purchase order not found")
+    if po.created_by_id != current_user.id:
+        raise HTTPException(status_code=403, detail="This purchase order belongs to another manager")
+    if po.status == "received":
+        raise HTTPException(status_code=400, detail="Purchase order is already fully received")
+
+    grn_code = _apply_goods_receipt(
+        db,
+        po=po,
+        warehouse_id=payload.warehouse_id,
+        storage_location_id=payload.storage_location_id,
+        received_quantity=payload.received_quantity,
+        damaged_quantity=payload.damaged_quantity,
+        verification_notes=payload.verification_notes,
+        current_user=current_user,
+    )
     db.commit()
     return {"status": po.status, "grn_code": grn_code, "received_quantity": po.received_quantity}
 

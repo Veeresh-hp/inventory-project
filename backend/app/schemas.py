@@ -351,6 +351,23 @@ class PurchaseOrderCreate(BaseModel):
     notes: Optional[str] = None
 
 
+class DirectStockBuyCreate(BaseModel):
+    product_id: Optional[int] = None
+    product_name: str = Field(min_length=2, max_length=200)
+    quantity: int = Field(gt=0)
+    unit_price: Decimal = Field(gt=0)
+    gst_rate: Decimal = Field(default=Decimal("18.00"), ge=0, le=100)
+    shipping_charges: Decimal = Field(default=Decimal("0.00"), ge=0)
+    supplier_name: str = Field(min_length=2, max_length=180)
+    vendor_id: Optional[int] = None
+    warehouse_id: Optional[int] = None
+    storage_location_id: Optional[int] = None
+    receive_immediately: bool = False
+    expected_delivery_date: Optional[date] = None
+    notes: Optional[str] = None
+    product_request_id: Optional[int] = None
+
+
 class GoodsReceiptCreate(BaseModel):
     warehouse_id: int
     storage_location_id: int

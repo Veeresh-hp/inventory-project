@@ -37,7 +37,7 @@ export async function apiRequest<T>(
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), 60000);
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
@@ -46,10 +46,21 @@ export async function apiRequest<T>(
       signal: options.signal ?? controller.signal,
     });
   } catch (err) {
+    const isRemote = Boolean(API_BASE);
     if (err instanceof Error && err.name === "AbortError") {
-      throw new ApiError(504, "Server did not respond in time. Please ensure backend is running on port 8000.");
+      throw new ApiError(
+        504,
+        isRemote
+          ? "Live server took too long to respond (cold start or slow network). Please retry in a few seconds."
+          : "Server did not respond in time. Please ensure backend is running on port 8000."
+      );
     }
-    throw new ApiError(503, "Cannot connect to backend server on port 8000.");
+    throw new ApiError(
+      503,
+      isRemote
+        ? "Backend server is waking up or restarting after an update. Wait a few seconds and retry."
+        : "Cannot connect to local backend server on port 8000."
+    );
   } finally {
     clearTimeout(timer);
   }
