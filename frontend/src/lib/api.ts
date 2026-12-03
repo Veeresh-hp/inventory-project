@@ -1,4 +1,5 @@
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "";
+const rawBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || "";
+const API_BASE = rawBase.trim().replace(/\/+$/, "");
 
 const TOKEN_KEY = "smartstock_access_token";
 
