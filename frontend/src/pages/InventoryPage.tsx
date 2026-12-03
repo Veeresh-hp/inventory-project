@@ -32,6 +32,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
   const { toast } = useToast();
   const isManager = user?.role.name === "admin";
   const isBoss = user?.role.name === "boss";
+  const isUser = user?.role.name === "pending";
 
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -95,8 +96,8 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
     const [prods, cats, whs, txs] = await Promise.all([
       apiRequest<Product[]>(`/api/inventory/products?${params.toString()}`),
       apiRequest<Category[]>("/api/inventory/categories"),
-      apiRequest<Warehouse[]>("/api/warehouses"),
-      apiRequest<StockTransaction[]>("/api/inventory/transactions?limit=80"),
+      isUser ? Promise.resolve<Warehouse[]>([]) : apiRequest<Warehouse[]>("/api/warehouses"),
+      isUser ? Promise.resolve<StockTransaction[]>([]) : apiRequest<StockTransaction[]>("/api/inventory/transactions?limit=80"),
     ]);
     setProducts(prods);
     setCategories(cats);
@@ -265,10 +266,14 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Products for Sale & Warehouse Stock</h1>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {isUser ? "Products Catalog" : "Products for Sale & Warehouse Stock"}
+          </h1>
           <p className="text-sm text-slate-500 dark:text-slate-400">
             {isBoss
               ? "Review products added by Manager, approve selling prices, and share guidance."
+              : isUser
+              ? "Browse available products, check stock, and compare Without GST / After GST pricing."
               : "Add products to sell or stock, track warehouse counts, and receive Boss pricing guidance."}
           </p>
         </div>
@@ -307,13 +312,15 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
           >
             Products ({products.length})
           </Button>
-          <Button
-            size="sm"
-            variant={activeSubTab === "transactions" ? "primary" : "outline"}
-            onClick={() => setActiveSubTab("transactions")}
-          >
-            Stock History ({transactions.length})
-          </Button>
+          {!isUser && (
+            <Button
+              size="sm"
+              variant={activeSubTab === "transactions" ? "primary" : "outline"}
+              onClick={() => setActiveSubTab("transactions")}
+            >
+              Stock History ({transactions.length})
+            </Button>
+          )}
         </div>
 
         {activeSubTab === "catalog" && (
@@ -358,7 +365,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-mono text-xs text-slate-400">{p.sku}</span>
-                        <Badge tone={gBadge.tone}>{gBadge.label}</Badge>
+                        {!isUser && <Badge tone={gBadge.tone}>{gBadge.label}</Badge>}
                       </div>
                       <h3 className="text-base font-bold mt-1">{p.name}</h3>
                       <p className="text-xs text-slate-500">
@@ -369,39 +376,57 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
                     <StatusBadge status={p.stock_status} />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-xs">
-                    <div>
-                      <div className="text-slate-400">Cost (Excl. GST)</div>
-                      <div className="font-bold">{formatINR(p.standard_cost)}</div>
-                      <div className="text-[10px] text-slate-400">
-                        After {p.gst_rate}% GST: {formatINR(withGst(p.standard_cost, p.gst_rate))}
+                  {isUser ? (
+                    <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-xs">
+                      <div>
+                        <div className="text-slate-400">Price (Without GST)</div>
+                        <div className="font-bold">{formatINR(p.selling_price)}</div>
+                        <div className="text-[10px] text-teal-600/90 dark:text-teal-400/90">
+                          After {p.gst_rate}% GST: {formatINR(withGst(p.selling_price, p.gst_rate))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">Available</div>
+                        <div className="font-bold">
+                          {p.total_available} {p.unit_of_measure}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-slate-400">Sell (Excl. GST)</div>
-                      <div className="font-bold text-teal-700 dark:text-teal-400">{formatINR(p.selling_price)}</div>
-                      <div className="text-[10px] text-teal-600/80 dark:text-teal-400/80">
-                        After {p.gst_rate}% GST: {formatINR(withGst(p.selling_price, p.gst_rate))}
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-xs">
+                      <div>
+                        <div className="text-slate-400">Cost (Excl. GST)</div>
+                        <div className="font-bold">{formatINR(p.standard_cost)}</div>
+                        <div className="text-[10px] text-slate-400">
+                          After {p.gst_rate}% GST: {formatINR(withGst(p.standard_cost, p.gst_rate))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">Sell (Excl. GST)</div>
+                        <div className="font-bold text-teal-700 dark:text-teal-400">{formatINR(p.selling_price)}</div>
+                        <div className="text-[10px] text-teal-600/80 dark:text-teal-400/80">
+                          After {p.gst_rate}% GST: {formatINR(withGst(p.selling_price, p.gst_rate))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-slate-400">In Stock</div>
+                        <div className="font-bold">
+                          {p.total_available} {p.unit_of_measure}
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          Stock Val: {formatINR(withGst(p.standard_cost, p.gst_rate) * p.total_available)}
+                        </div>
                       </div>
                     </div>
-                    <div>
-                      <div className="text-slate-400">In Stock</div>
-                      <div className="font-bold">
-                        {p.total_available} {p.unit_of_measure}
-                      </div>
-                      <div className="text-[10px] text-slate-400">
-                        Stock Val: {formatINR(withGst(p.standard_cost, p.gst_rate) * p.total_available)}
-                      </div>
-                    </div>
-                  </div>
+                  )}
 
-                  {margin && (
+                  {!isUser && margin && (
                     <div className="text-xs text-emerald-600 font-medium">
                       Estimated Gross Margin: {margin}% ({formatINR(p.selling_price - p.standard_cost)}/unit)
                     </div>
                   )}
 
-                  {p.boss_guidance ? (
+                  {!isUser && (p.boss_guidance ? (
                     <div className="rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-900 dark:bg-amber-950/30 p-3 text-xs">
                       <div className="font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1">
                         <Crown className="h-3.5 w-3.5" /> Boss Guidance
@@ -412,9 +437,10 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
                     <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 p-2.5 text-xs text-slate-400">
                       Awaiting Boss pricing & stock guidance.
                     </div>
-                  )}
+                  ))}
                 </CardContent>
 
+                {!isUser && (
                 <div className="px-5 pb-4 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
                   {isBoss ? (
                     <Button
@@ -458,6 +484,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
                     )}
                   </div>
                 </div>
+                )}
               </Card>
             );
           })}

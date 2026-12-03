@@ -16,9 +16,11 @@ import {
   PackageCheck,
   Phone,
   Receipt,
+  RefreshCw,
   Send,
   ShieldCheck,
   UserCheck,
+  UserRound,
   Users,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -79,9 +81,10 @@ function getInitials(name?: string) {
 }
 
 export function ProfilePage({ onNavigate }: { onNavigate: (tab: NavTab) => void }) {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { toast } = useToast();
   const isBoss = user?.role.name === "boss";
+  const isUser = user?.role.name === "pending";
 
   const [products, setProducts] = useState<Product[]>([]);
   const [prs, setPrs] = useState<PurchaseRequest[]>([]);
@@ -114,9 +117,9 @@ export function ProfilePage({ onNavigate }: { onNavigate: (tab: NavTab) => void 
     try {
       const [prods, prList, poList, saleList, reqList, notifData, mgrs] = await Promise.all([
         apiRequest<Product[]>("/api/inventory/products"),
-        apiRequest<PurchaseRequest[]>("/api/purchases/requests"),
-        apiRequest<PurchaseOrder[]>("/api/purchases/orders"),
-        apiRequest<SaleRow[]>("/api/sales"),
+        isUser ? Promise.resolve<PurchaseRequest[]>([]) : apiRequest<PurchaseRequest[]>("/api/purchases/requests"),
+        isUser ? Promise.resolve<PurchaseOrder[]>([]) : apiRequest<PurchaseOrder[]>("/api/purchases/orders"),
+        isUser ? Promise.resolve<SaleRow[]>([]) : apiRequest<SaleRow[]>("/api/sales"),
         apiRequest<ProductRequestItem[]>("/api/requests"),
         apiRequest<{ unread_count: number; items: NotificationItem[] }>("/api/notifications?unread_only=true"),
         isBoss ? apiRequest<ManagerSummary[]>("/api/auth/managers").catch(() => []) : Promise.resolve([]),
@@ -243,6 +246,70 @@ export function ProfilePage({ onNavigate }: { onNavigate: (tab: NavTab) => void 
   const poExcl = pos.reduce((s, po) => s + po.unit_price * po.ordered_quantity, 0);
   const poAfter = pos.reduce((s, po) => s + po.total_amount, 0);
   const permissionList = Object.entries(user?.role.permissions || {}).filter(([, allowed]) => allowed);
+
+  if (isUser) {
+    return (
+      <div className="space-y-6">
+        <div className="rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-slate-900 via-slate-900 to-indigo-950 text-white p-6 shadow-lg">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="h-16 w-16 rounded-2xl bg-gradient-to-br from-indigo-400 to-violet-600 text-white font-bold text-xl flex items-center justify-center shadow">
+                {getInitials(user?.full_name)}
+              </div>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-2xl font-bold tracking-tight">{user?.full_name}</h1>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-500/25 border border-indigo-400/40 px-2.5 py-0.5 text-xs font-semibold text-indigo-200">
+                    <UserRound className="h-3.5 w-3.5" /> User Account
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  {user?.role.description || "Browse products, submit goods orders, and track dispatches."}
+                </p>
+                <div className="flex flex-wrap gap-4 mt-2 text-xs text-slate-400">
+                  <span className="flex items-center gap-1"><Mail className="h-3.5 w-3.5 text-indigo-400" /> {user?.email}</span>
+                  {user?.phone && <span className="flex items-center gap-1"><Phone className="h-3.5 w-3.5 text-indigo-400" /> {user.phone}</span>}
+                  {user?.department && <span className="flex items-center gap-1"><UserCheck className="h-3.5 w-3.5 text-indigo-400" /> {user.department}</span>}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-slate-800" onClick={() => void refreshUser()}>
+                <RefreshCw className="h-4 w-4" /> Refresh Role
+              </Button>
+              <Button variant="outline" className="border-slate-700 text-slate-200 hover:bg-rose-600/20" onClick={logout}>
+                <LogOut className="h-4 w-4" /> Sign Out
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-3 gap-4">
+          <Card className="cursor-pointer hover:border-indigo-500 transition-colors" onClick={() => onNavigate("inventory")}>
+            <CardContent className="p-4">
+              <div className="text-xs text-slate-500">Catalog Products</div>
+              <div className="text-2xl font-bold mt-1">{products.length}</div>
+              <div className="text-xs text-indigo-600 mt-1">Browse catalog</div>
+            </CardContent>
+          </Card>
+          <Card className="cursor-pointer hover:border-indigo-500 transition-colors" onClick={() => onNavigate("dashboard")}>
+            <CardContent className="p-4">
+              <div className="text-xs text-slate-500">My Requests</div>
+              <div className="text-2xl font-bold mt-1">{requests.length}</div>
+              <div className="text-xs text-slate-500 mt-1">Manage my orders</div>
+            </CardContent>
+          </Card>
+          <Card className="cursor-pointer hover:border-indigo-500 transition-colors" onClick={() => onNavigate("notifications")}>
+            <CardContent className="p-4">
+              <div className="text-xs text-slate-500">Unread Alerts</div>
+              <div className="text-2xl font-bold mt-1">{unreadAlerts}</div>
+              <div className="text-xs text-indigo-600 mt-1">View updates</div>
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    );
+  }
 
   if (!isBoss) {
     return (

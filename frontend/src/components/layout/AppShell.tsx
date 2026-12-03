@@ -19,6 +19,7 @@ import {
   Tag,
   Truck,
   UserCheck,
+  UserRound,
   Users,
   X,
 } from "lucide-react";
@@ -46,23 +47,24 @@ interface NavItem {
   id: NavTab;
   label: string;
   bossLabel?: string;
+  userLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
-  roles: Array<"admin" | "boss">;
+  roles: Array<"admin" | "boss" | "pending">;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "dashboard", label: "Overview", bossLabel: "Executive Overview", icon: LayoutDashboard, roles: ["admin", "boss"] },
-  { id: "profile", label: "Manager Profile", bossLabel: "Boss Profile", icon: UserCheck, roles: ["admin", "boss"] },
+  { id: "dashboard", label: "Overview", bossLabel: "Executive Overview", userLabel: "Home & My Orders", icon: LayoutDashboard, roles: ["admin", "boss", "pending"] },
+  { id: "profile", label: "Manager Profile", bossLabel: "Boss Profile", userLabel: "My Profile", icon: UserCheck, roles: ["admin", "boss", "pending"] },
   { id: "managers", label: "Assign Managers", bossLabel: "Assign Managers", icon: Users, roles: ["boss"] },
   { id: "workflow", label: "Live Price Compare", icon: Tag, roles: ["admin"] },
   { id: "approvals", label: "Boss Approvals", bossLabel: "Approval Queue", icon: ClipboardCheck, roles: ["admin", "boss"] },
-  { id: "inventory", label: "Products & Guidance", bossLabel: "Catalog & Guidance", icon: Boxes, roles: ["admin", "boss"] },
+  { id: "inventory", label: "Products & Guidance", bossLabel: "Catalog & Guidance", userLabel: "Products Catalog", icon: Boxes, roles: ["admin", "boss", "pending"] },
   { id: "sales", label: "Sales & GST Invoice", bossLabel: "Sales & GST Revenue", icon: Receipt, roles: ["admin", "boss"] },
   { id: "vendors", label: "Suppliers", icon: Truck, roles: ["admin"] },
   { id: "orders", label: "Orders & Receiving", bossLabel: "POs & Spend", icon: PackageCheck, roles: ["admin", "boss"] },
   { id: "warehouses", label: "Warehouse Racks", icon: Building2, roles: ["admin"] },
   { id: "reports", label: "Reports", bossLabel: "Executive Reports", icon: FileSpreadsheet, roles: ["admin", "boss"] },
-  { id: "notifications", label: "Alerts", bossLabel: "Boss Inbox & Alerts", icon: Bell, roles: ["admin", "boss"] },
+  { id: "notifications", label: "Alerts", bossLabel: "Boss Inbox & Alerts", userLabel: "My Alerts", icon: Bell, roles: ["admin", "boss", "pending"] },
 ];
 
 const ROLE_META = {
@@ -77,6 +79,12 @@ const ROLE_META = {
     hint: "Guide Manager on product pricing & approve or reject purchases",
     badgeClass: "bg-amber-500 text-slate-950",
     icon: Crown,
+  },
+  pending: {
+    label: "User",
+    hint: "Browse catalog, request goods, and track your orders",
+    badgeClass: "bg-indigo-600 text-white",
+    icon: UserRound,
   },
 } as const;
 
@@ -118,8 +126,10 @@ export function AppShell({
     return () => clearTimeout(timer);
   }, [searchTerm]);
 
-  const role: "admin" | "boss" = user?.role.name === "boss" ? "boss" : "admin";
+  const role: "admin" | "boss" | "pending" =
+    user?.role.name === "boss" ? "boss" : user?.role.name === "pending" ? "pending" : "admin";
   const isBoss = role === "boss";
+  const isUser = role === "pending";
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(role));
   const roleInfo = ROLE_META[role];
   const RoleIcon = roleInfo.icon;
@@ -165,8 +175,8 @@ export function AppShell({
             </div>
             <div>
               <div className="text-sm font-bold tracking-tight text-white">SmartStock</div>
-              <div className={cn("text-[11px] font-semibold", isBoss ? "text-amber-400" : "text-teal-400")}>
-                {isBoss ? "Boss • Executive Portal" : "Manager Operations"}
+              <div className={cn("text-[11px] font-semibold", isBoss ? "text-amber-400" : isUser ? "text-indigo-400" : "text-teal-400")}>
+                {isBoss ? "Boss • Executive Portal" : isUser ? "User Portal" : "Manager Operations"}
               </div>
             </div>
           </div>
@@ -179,7 +189,7 @@ export function AppShell({
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
-            const label = isBoss && item.bossLabel ? item.bossLabel : item.label;
+            const label = isBoss && item.bossLabel ? item.bossLabel : isUser && item.userLabel ? item.userLabel : item.label;
             return (
               <button
                 key={item.id}
@@ -243,8 +253,8 @@ export function AppShell({
             </div>
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-white truncate">{user?.full_name}</div>
-              <div className={cn("text-[10px] font-medium truncate", isBoss ? "text-amber-300" : "text-teal-300")}>
-                {isBoss ? "Boss • Approver" : "Manager • Operations"}
+              <div className={cn("text-[10px] font-medium truncate", isBoss ? "text-amber-300" : isUser ? "text-indigo-300" : "text-teal-300")}>
+                {isBoss ? "Boss • Approver" : isUser ? "User • Standard" : "Manager • Operations"}
               </div>
               <div className="text-[10px] text-slate-400 truncate">{user?.email}</div>
             </div>

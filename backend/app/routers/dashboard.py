@@ -60,6 +60,9 @@ def get_dashboard_summary(
     if role_name == "admin":
         pr_query = pr_query.filter(PurchaseRequest.requested_by_id == current_user.id)
         po_query = po_query.filter(PurchaseOrder.created_by_id == current_user.id)
+    elif role_name == "pending":
+        pr_query = pr_query.filter(PurchaseRequest.id == -1)
+        po_query = po_query.filter(PurchaseOrder.id == -1)
 
     prs = pr_query.all()
     pending_prs = sum(1 for pr in prs if pr.status in ("pending_approval", "info_requested"))
@@ -127,6 +130,8 @@ def get_dashboard_summary(
             (ProductRequest.assigned_manager_id == current_user.id)
             | ((ProductRequest.assigned_manager_id.is_(None)) & (ProductRequest.requested_by_id == current_user.id))
         )
+    elif role_name == "pending":
+        req_query = req_query.filter(ProductRequest.requested_by_id == current_user.id)
     recent_requests = (
         req_query
         .order_by(ProductRequest.created_at.desc())

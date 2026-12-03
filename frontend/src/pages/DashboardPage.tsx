@@ -10,9 +10,11 @@ import {
   IndianRupee,
   MessageSquare,
   PackageCheck,
+  RefreshCw,
   Send,
   ShoppingCart,
   TrendingDown,
+  UserRound,
 } from "lucide-react";
 import {
   Bar,
@@ -31,7 +33,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, downloadAuthenticatedFile } from "../lib/api";
 import { formatINR, withGst } from "../lib/utils";
-import type { ManagerSummary, NotificationItem, Product, PurchaseOrder, PurchaseRequest } from "../types/erp";
+import type { ManagerSummary, NotificationItem, Product, ProductRequest, PurchaseOrder, PurchaseRequest } from "../types/erp";
 import {
   Badge,
   Button,
@@ -103,9 +105,10 @@ export function DashboardPage({
   onNavigate: (tab: NavTab) => void;
   onNavigateInventoryFilter?: (statusFilter: string) => void;
 }) {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { toast } = useToast();
-  const role = user?.role.name === "boss" ? "boss" : "admin";
+  const role: "admin" | "boss" | "pending" =
+    user?.role.name === "boss" ? "boss" : user?.role.name === "pending" ? "pending" : "admin";
 
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -113,34 +116,37 @@ export function DashboardPage({
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
   const [salesOrders, setSalesOrders] = useState<SaleRow[]>([]);
+  const [myRequests, setMyRequests] = useState<ProductRequest[]>([]);
   const [alerts, setAlerts] = useState<NotificationItem[]>([]);
   const [managers, setManagers] = useState<ManagerSummary[]>([]);
   const [liveOffers, setLiveOffers] = useState<LiveOffer[]>([]);
   const [loadingLive, setLoadingLive] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Boss Order Goods Modal
+  // Order Goods Modal (Boss -> Manager OR User -> Company)
   const [orderOpen, setOrderOpen] = useState(false);
   const [orderForm, setOrderForm] = useState({
     assigned_manager_id: "",
     product_id: "",
     requested_product_name: "",
     requested_quantity: 1,
-    requester_name: "Boss Office",
+    requester_name: user?.role.name === "pending" ? user.full_name : "Boss Office",
     reason: "",
   });
 
   const loadDashboard = () => {
+    const isStandardUser = role === "pending";
     Promise.all([
       apiRequest<DashboardSummary>("/api/dashboard/summary"),
       apiRequest<Product[]>("/api/inventory/products"),
-      apiRequest<PurchaseRequest[]>("/api/purchases/requests"),
-      apiRequest<PurchaseOrder[]>("/api/purchases/orders"),
-      apiRequest<SaleRow[]>("/api/sales"),
+      isStandardUser ? Promise.resolve<PurchaseRequest[]>([]) : apiRequest<PurchaseRequest[]>("/api/purchases/requests"),
+      isStandardUser ? Promise.resolve<PurchaseOrder[]>([]) : apiRequest<PurchaseOrder[]>("/api/purchases/orders"),
+      isStandardUser ? Promise.resolve<SaleRow[]>([]) : apiRequest<SaleRow[]>("/api/sales"),
       apiRequest<{ items: NotificationItem[] }>("/api/notifications?unread_only=true"),
       role === "boss" ? apiRequest<ManagerSummary[]>("/api/auth/managers").catch(() => []) : Promise.resolve([]),
+      isStandardUser ? apiRequest<ProductRequest[]>("/api/requests").catch(() => []) : Promise.resolve([]),
     ])
-      .then(([summary, prods, prs, pos, sales, notifs, mgrs]) => {
+      .then(([summary, prods, prs, pos, sales, notifs, mgrs, userReqs]) => {
         setData(summary);
         setProducts(prods);
         setPurchaseRequests(prs);
@@ -148,6 +154,7 @@ export function DashboardPage({
         setSalesOrders(sales);
         setAlerts(notifs.items);
         setManagers(mgrs);
+        setMyRequests(userReqs);
         if (prods.length > 0 && selectedProdId === 0) {
           setSelectedProdId(prods[0].id);
         }
@@ -156,6 +163,7 @@ export function DashboardPage({
           assigned_manager_id: f.assigned_manager_id || (mgrs[0] ? String(mgrs[0].id) : ""),
           product_id: f.product_id || (prods[0] ? String(prods[0].id) : ""),
           requested_product_name: f.requested_product_name || (prods[0] ? prods[0].name : ""),
+          requester_name: role === "pending" ? (user?.full_name || f.requester_name) : f.requester_name,
         }));
       })
       .finally(() => setLoading(false));
@@ -163,31 +171,60 @@ export function DashboardPage({
 
   useEffect(() => {
     loadDashboard();
-  }, []);
+  }, [role]);
+
+  const handleAssignManagerToReq = async (requestId: number, mgrId: number) => {
+    try {
+      const res = await apiRequest<{ assigned_manager_name: string }>(
+        `/api/requests/${requestId}/assign-manager`,
+        { method: "POST", body: JSON.stringify({ assigned_manager_id: mgrId }) }
+      );
+      toast(`Assigned to ${res.assigned_manager_name}`, undefined, "success");
+      loadDashboard();
+    } catch (err) {
+      toast("Assignment failed", err instanceof Error ? err.message : "Error", "error");
+    }
+  };
 
   const handleBossOrderGoods = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const payloadBody =
+        role === "boss"
+          ? {
+              assigned_manager_id: orderForm.assigned_manager_id ? Number(orderForm.assigned_manager_id) : null,
+              product_id: orderForm.product_id ? Number(orderForm.product_id) : null,
+              requested_product_name: orderForm.requested_product_name,
+              requested_quantity: Number(orderForm.requested_quantity),
+              requester_name: orderForm.requester_name,
+              urgency: "high",
+              reason: orderForm.reason || `Boss ordered goods for ${orderForm.requester_name}`,
+            }
+          : {
+              product_id: orderForm.product_id ? Number(orderForm.product_id) : null,
+              requested_product_name: orderForm.requested_product_name,
+              requested_quantity: Number(orderForm.requested_quantity),
+              requester_name: orderForm.requester_name || user?.full_name || "User",
+              urgency: "normal",
+              reason: orderForm.reason || `User order by ${user?.full_name}`,
+            };
+
       const res = await apiRequest<{ request: { request_code: string; shortage_quantity: number; assigned_manager_name?: string | null } }>("/api/requests", {
         method: "POST",
-        body: JSON.stringify({
-          assigned_manager_id: orderForm.assigned_manager_id ? Number(orderForm.assigned_manager_id) : null,
-          product_id: orderForm.product_id ? Number(orderForm.product_id) : null,
-          requested_product_name: orderForm.requested_product_name,
-          requested_quantity: Number(orderForm.requested_quantity),
-          requester_name: orderForm.requester_name,
-          urgency: "high",
-          reason: orderForm.reason || `Boss ordered goods for ${orderForm.requester_name}`,
-        }),
+        body: JSON.stringify(payloadBody),
       });
-      const mgrLabel = res.request.assigned_manager_name || "Manager";
-      toast(
-        `Order sent to ${mgrLabel}!`,
-        res.request.shortage_quantity === 0
-          ? `${res.request.request_code} — In stock, ${mgrLabel} notified to dispatch`
-          : `${res.request.request_code} — Shortage: ${res.request.shortage_quantity}, ${mgrLabel} notified`,
-        "success"
-      );
+      if (role === "pending") {
+        toast("Order Request Submitted!", `${res.request.request_code} sent for fulfillment.`, "success");
+      } else {
+        const mgrLabel = res.request.assigned_manager_name || "Manager";
+        toast(
+          `Order sent to ${mgrLabel}!`,
+          res.request.shortage_quantity === 0
+            ? `${res.request.request_code} — In stock, ${mgrLabel} notified to dispatch`
+            : `${res.request.request_code} — Shortage: ${res.request.shortage_quantity}, ${mgrLabel} notified`,
+          "success"
+        );
+      }
       setOrderOpen(false);
       loadDashboard();
     } catch (err) {
@@ -248,7 +285,7 @@ export function DashboardPage({
   const activeProduct = products.find((p) => p.id === selectedProdId) || products[0] || null;
 
   useEffect(() => {
-    if (!activeProduct || role === "boss") return;
+    if (!activeProduct || role !== "admin") return;
     setLoadingLive(true);
     apiRequest<{ live_results: LiveOffer[] }>(
       `/api/comparisons/live-search?q=${encodeURIComponent(activeProduct.name)}`
@@ -355,6 +392,254 @@ export function DashboardPage({
       fill: "#ef4444",
     },
   ];
+
+  if (role === "pending") {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
+              <UserRound className="h-6 w-6 text-indigo-500" />
+              Welcome, {user?.full_name}
+            </h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Browse available products, submit goods requests, and track your orders.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void refreshUser()}>
+              <RefreshCw className="h-4 w-4" /> Refresh Role Status
+            </Button>
+            <Button onClick={() => setOrderOpen(true)}>
+              <Send className="h-4 w-4" /> Request / Order Goods
+            </Button>
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-indigo-200 dark:border-indigo-900/60 bg-indigo-50/70 dark:bg-indigo-950/30 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div>
+            <div className="font-bold text-indigo-900 dark:text-indigo-200">Standard User Account</div>
+            <p className="text-indigo-800/80 dark:text-indigo-300/80 mt-0.5">
+              You can browse the product catalog and request goods anytime. If Boss promotes your account to Manager, click Refresh Role Status to unlock Manager tools.
+            </p>
+          </div>
+          <Badge tone="info">Role: User</Badge>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Card className="cursor-pointer hover:border-indigo-400 transition-colors" onClick={() => onNavigate("inventory")}>
+            <CardContent className="p-5">
+              <div className="text-xs text-slate-500">Available Products</div>
+              <div className="mt-2 text-2xl font-bold">{products.length}</div>
+              <div className="text-xs text-slate-500 mt-1">{kpis.total_available_stock} total units in stock</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-5">
+              <div className="text-xs text-slate-500">My Orders / Requests</div>
+              <div className="mt-2 text-2xl font-bold text-indigo-600">{myRequests.length}</div>
+              <div className="text-xs text-slate-500 mt-1">
+                {myRequests.filter((r) => r.status === "fulfilled_internally").length} dispatched
+              </div>
+            </CardContent>
+          </Card>
+          <Card className="cursor-pointer hover:border-indigo-400 transition-colors" onClick={() => onNavigate("notifications")}>
+            <CardContent className="p-5">
+              <div className="text-xs text-slate-500">Unread Updates</div>
+              <div className="mt-2 text-2xl font-bold">{alerts.length}</div>
+              <div className="text-xs text-indigo-600 mt-1">Open alerts inbox</div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Products Available to Order */}
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle>Products Catalog ({products.length})</CardTitle>
+            <Button variant="ghost" size="sm" onClick={() => onNavigate("inventory")}>
+              Full Catalog <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">SKU</th>
+                  <th className="px-4 py-3">Product</th>
+                  <th className="px-4 py-3 text-right">Price (Without GST)</th>
+                  <th className="px-4 py-3 text-right">Price (After GST)</th>
+                  <th className="px-4 py-3 text-right">In Stock</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {products.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-3 font-mono text-xs">{p.sku}</td>
+                    <td className="px-4 py-3 font-semibold">{p.name}</td>
+                    <td className="px-4 py-3 text-right font-mono text-xs">{formatINR(p.selling_price)}</td>
+                    <td className="px-4 py-3 text-right font-mono text-xs text-teal-600 font-semibold">
+                      {formatINR(withGst(p.selling_price, p.gst_rate))}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold">{p.total_available} {p.unit_of_measure}</td>
+                    <td className="px-4 py-3"><StatusBadge status={p.stock_status} /></td>
+                    <td className="px-4 py-3 text-right">
+                      <Button
+                        size="sm"
+                        onClick={() => {
+                          setOrderForm((f) => ({
+                            ...f,
+                            product_id: String(p.id),
+                            requested_product_name: p.name,
+                            requester_name: user?.full_name || "User",
+                          }));
+                          setOrderOpen(true);
+                        }}
+                      >
+                        Request
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+
+        {/* My Requests */}
+        <Card>
+          <CardHeader>
+            <CardTitle>My Goods Requests ({myRequests.length})</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Request</th>
+                  <th className="px-4 py-3">Product</th>
+                  <th className="px-4 py-3 text-right">Qty</th>
+                  <th className="px-4 py-3">Assigned Manager</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Challan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {myRequests.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-xs text-slate-400">
+                      No requests placed yet. Click Request / Order Goods above to submit your first request.
+                    </td>
+                  </tr>
+                ) : (
+                  myRequests.map((r) => (
+                    <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                      <td className="px-4 py-3 font-mono text-xs">{r.request_code}</td>
+                      <td className="px-4 py-3 font-medium">{r.requested_product_name}</td>
+                      <td className="px-4 py-3 text-right">{r.requested_quantity}</td>
+                      <td className="px-4 py-3 text-xs text-slate-500">{r.assigned_manager_name || "Pending Boss routing"}</td>
+                      <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+                      <td className="px-4 py-3 text-right">
+                        {r.status === "fulfilled_internally" ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              downloadAuthenticatedFile(
+                                `/api/requests/${r.id}/challan-pdf`,
+                                `Challan-${r.request_code}.pdf`
+                              )
+                            }
+                          >
+                            <FileText className="h-3.5 w-3.5" /> PDF
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-slate-400">-</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+
+        {/* User Request / Order Modal */}
+        <Modal
+          open={orderOpen}
+          onClose={() => setOrderOpen(false)}
+          title="Request / Order Goods"
+          subtitle="Submit a product request — Boss or an assigned Manager will process it."
+        >
+          <form onSubmit={handleBossOrderGoods} className="space-y-3">
+            <div>
+              <Label>Select Product</Label>
+              <Select
+                value={orderForm.product_id}
+                onChange={(e) => {
+                  const pid = e.target.value;
+                  const prod = products.find((p) => String(p.id) === pid);
+                  setOrderForm((f) => ({
+                    ...f,
+                    product_id: pid,
+                    requested_product_name: prod ? prod.name : f.requested_product_name,
+                  }));
+                }}
+              >
+                <option value="">-- Custom Item --</option>
+                {products.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.total_available} in stock)
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div>
+              <Label>Product Name *</Label>
+              <Input
+                required
+                value={orderForm.requested_product_name}
+                onChange={(e) => setOrderForm((f) => ({ ...f, requested_product_name: e.target.value }))}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Quantity *</Label>
+                <Input
+                  type="number"
+                  min={1}
+                  required
+                  value={orderForm.requested_quantity}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, requested_quantity: Number(e.target.value) }))}
+                />
+              </div>
+              <div>
+                <Label>Your Name / Department *</Label>
+                <Input
+                  required
+                  value={orderForm.requester_name}
+                  onChange={(e) => setOrderForm((f) => ({ ...f, requester_name: e.target.value }))}
+                />
+              </div>
+            </div>
+            <div>
+              <Label>Notes / Reason</Label>
+              <Textarea
+                value={orderForm.reason}
+                onChange={(e) => setOrderForm((f) => ({ ...f, reason: e.target.value }))}
+                placeholder="Optional delivery notes or urgency..."
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setOrderOpen(false)}>Cancel</Button>
+              <Button type="submit"><Send className="h-4 w-4" /> Submit Request</Button>
+            </div>
+          </form>
+        </Modal>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -893,7 +1178,26 @@ export function DashboardPage({
                   <td className="px-4 py-3 text-slate-500">{r.requester_name}</td>
                   {role === "boss" && (
                     <td className="px-4 py-3 text-xs font-medium text-amber-600 dark:text-amber-400">
-                      {r.assigned_manager_name || "Unassigned"}
+                      {r.assigned_manager_name ? (
+                        r.assigned_manager_name
+                      ) : managers.length > 0 ? (
+                        <Select
+                          className="h-7 text-xs w-40"
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              void handleAssignManagerToReq(r.id, Number(e.target.value));
+                            }
+                          }}
+                        >
+                          <option value="">Assign Manager...</option>
+                          {managers.map((m) => (
+                            <option key={m.id} value={m.id}>{m.full_name}</option>
+                          ))}
+                        </Select>
+                      ) : (
+                        "Unassigned"
+                      )}
                     </td>
                   )}
                   <td className="px-4 py-3 text-right">{r.quantity}</td>

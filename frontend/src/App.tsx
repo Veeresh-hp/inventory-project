@@ -17,7 +17,6 @@ import { NotificationsPage } from "./pages/NotificationsPage";
 import { SalesInvoicesPage } from "./pages/SalesInvoicesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ProfilePage } from "./pages/ProfilePage";
-import { PendingApprovalPage } from "./pages/PendingApprovalPage";
 import { ManagersPage } from "./pages/ManagersPage";
 
 function MainRouter() {
@@ -43,10 +42,6 @@ function MainRouter() {
 
   if (!user) {
     return <LoginPage />;
-  }
-
-  if (user.role.name === "pending") {
-    return <PendingApprovalPage />;
   }
 
   const handleSelectTab = (tab: NavTab) => {

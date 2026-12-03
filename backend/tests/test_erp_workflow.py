@@ -288,18 +288,32 @@ def test_dynamic_signup_boss_assignment_and_manager_isolation(client: TestClient
     priya_id = priya_data["user"]["id"]
     priya_hdr = {"Authorization": f"Bearer {priya_data['access_token']}"}
 
-    # Pending user is blocked from creating PRs or products
-    blocked = client.post(
+    # User CAN browse products and submit their own goods request,
+    # but CANNOT access Manager/Boss actions (create product, PR, sales)
+    assert client.get("/api/inventory/products", headers=priya_hdr).status_code == 200
+    user_req = client.post(
         "/api/requests",
         headers=priya_hdr,
         json={
             "requested_product_name": "Desk Chair",
             "requested_quantity": 2,
-            "requester_name": "Self",
-            "reason": "Test",
+            "requester_name": "Priya",
+            "reason": "Office chair needed",
         },
     )
-    assert blocked.status_code == 403
+    assert user_req.status_code == 200
+    assert client.post(
+        "/api/purchases/requests",
+        headers=priya_hdr,
+        json={
+            "title": "Unauthorized PR",
+            "product_name": "Desk Chair",
+            "quantity": 1,
+            "reason": "Test",
+            "recommended_source_name": "Test",
+            "unit_price": 100.0,
+        },
+    ).status_code == 403
 
     # 2. Boss views registered users and assigns Priya as an active Manager
     users_list = client.get("/api/auth/users", headers=boss_hdr).json()

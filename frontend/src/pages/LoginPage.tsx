@@ -74,7 +74,7 @@ export function LoginPage() {
       });
       toast(
         "Account Created!",
-        "Your registration was sent to Boss for Manager assignment.",
+        "Signed in as User. Boss can also promote your account to Manager anytime.",
         "success"
       );
     } catch (err) {
@@ -305,7 +305,7 @@ export function LoginPage() {
                   Create account
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                  Register now — Boss will review and assign your Manager role.
+                  Start right away as a User — Boss can promote you to Manager if needed.
                 </p>
               </div>
 
@@ -401,7 +401,7 @@ export function LoginPage() {
 
                 <Button type="submit" disabled={submitting} className="w-full h-10 font-semibold">
                   <UserPlus className="h-4 w-4" />
-                  {submitting ? "Creating account..." : "Sign Up & Request Assignment"}
+                  {submitting ? "Creating account..." : "Create User Account"}
                 </Button>
               </form>
 

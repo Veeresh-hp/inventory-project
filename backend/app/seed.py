@@ -58,9 +58,9 @@ def seed_database(db: Session) -> None:
     )
     pending_role = Role(
         name="pending",
-        display_name="Pending Assignment",
-        description="Registered account awaiting Boss approval and Manager assignment",
-        permissions={},
+        display_name="User",
+        description="Registered User — browse catalog, place goods requests, and optionally be promoted to Manager by Boss",
+        permissions={"browse_products": True, "request_goods": True},
     )
     db.add_all([manager_role, boss_role, pending_role])
     db.flush()

@@ -189,7 +189,7 @@ export function ManagersPage() {
         <Card>
           <CardContent className="p-4 flex items-center justify-between">
             <div>
-              <div className="text-xs text-slate-500">Pending Signups</div>
+              <div className="text-xs text-slate-500">Registered Users</div>
               <div className="text-2xl font-bold text-amber-600">{pendingAccounts.length}</div>
             </div>
             <Clock className="h-7 w-7 text-amber-500/80" />
@@ -217,18 +217,18 @@ export function ManagersPage() {
         </Card>
       </div>
 
-      {/* Pending Registrations waiting for Boss */}
+      {/* Registered Standard Users (can be promoted to Manager if Boss wants) */}
       <Card className="border-amber-300/60 dark:border-amber-800/50">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Clock className="h-4 w-4 text-amber-500" />
-            Pending Registered Accounts ({pendingAccounts.length})
+            <Users className="h-4 w-4 text-amber-500" />
+            Registered Users ({pendingAccounts.length})
           </CardTitle>
         </CardHeader>
         <CardContent>
           {pendingAccounts.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-500">
-              No pending signups right now. When new users register via Sign Up, they appear here for your approval.
+              No standard Users waiting right now. New signups start as User and appear here if you want to promote them to Manager.
             </div>
           ) : (
             <div className="grid md:grid-cols-2 gap-4">
@@ -249,12 +249,12 @@ export function ManagersPage() {
                         </div>
                       )}
                     </div>
-                    <Badge tone="warning">Pending</Badge>
+                    <Badge tone="info">User</Badge>
                   </div>
 
                   <div className="flex flex-wrap items-end gap-2">
                     <div className="flex-1 min-w-[150px]">
-                      <Label>Assign Department</Label>
+                      <Label>Department</Label>
                       <Input
                         value={deptEdits[u.id] ?? u.department ?? ""}
                         onChange={(e) => setDeptEdits((d) => ({ ...d, [u.id]: e.target.value }))}
@@ -266,7 +266,7 @@ export function ManagersPage() {
                       className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold"
                       onClick={() => handleAssignManager(u)}
                     >
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Assign as Manager
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Make Manager
                     </Button>
                   </div>
                   <div className="text-[11px] text-slate-400">
@@ -354,7 +354,7 @@ export function ManagersPage() {
                           variant="ghost"
                           onClick={() => handleUnassign(m)}
                         >
-                          <UserX className="h-3.5 w-3.5" /> Unassign
+                          <UserX className="h-3.5 w-3.5" /> Demote to User
                         </Button>
                       </div>
                     </td>

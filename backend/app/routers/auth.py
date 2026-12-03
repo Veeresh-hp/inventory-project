@@ -26,9 +26,9 @@ def _get_or_create_role(db: Session, role_name: str) -> Role:
     if role_name == "pending":
         role = Role(
             name="pending",
-            display_name="Pending Assignment",
-            description="Registered account awaiting Boss approval and Manager assignment",
-            permissions={},
+            display_name="User",
+            description="Registered User — browse catalog, place goods requests, and optionally be promoted to Manager by Boss",
+            permissions={"browse_products": True, "request_goods": True},
         )
         db.add(role)
         db.flush()
@@ -59,8 +59,8 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)):
         db,
         target_role="boss",
         category="manager_signup",
-        title=f"New Account Registered: {user.full_name}",
-        message=f"{user.email} signed up and awaits your approval to be assigned as a Manager.",
+        title=f"New User Registered: {user.full_name}",
+        message=f"{user.email} joined as a User. You can promote them to Manager anytime in Assign Managers.",
         entity_type="user",
         entity_id=user.id,
     )
@@ -237,8 +237,8 @@ def unassign_manager_to_pending(
         db,
         user_id=target.id,
         category="manager_unassigned",
-        title="Manager Role Unassigned",
-        message=f"{boss.full_name} moved your account back to Pending Assignment.",
+        title="Moved to Standard User Role",
+        message=f"{boss.full_name} changed your role back to Standard User.",
         entity_type="user",
         entity_id=target.id,
     )

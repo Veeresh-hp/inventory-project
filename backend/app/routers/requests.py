@@ -107,7 +107,10 @@ def _assert_request_access(req: ProductRequest, user: User) -> None:
     if role_name == "admin":
         if req.assigned_manager_id == user.id or (req.assigned_manager_id is None and req.requested_by_id == user.id):
             return
-    raise HTTPException(status_code=403, detail="This order belongs to another manager account")
+    if role_name == "pending":
+        if req.requested_by_id == user.id:
+            return
+    raise HTTPException(status_code=403, detail="Access denied to this request")
 
 
 @router.get("")
@@ -125,6 +128,8 @@ def list_product_requests(
             (ProductRequest.assigned_manager_id == current_user.id)
             | ((ProductRequest.assigned_manager_id.is_(None)) & (ProductRequest.requested_by_id == current_user.id))
         )
+    elif role_name == "pending":
+        query = query.filter(ProductRequest.requested_by_id == current_user.id)
     elif role_name != "boss":
         return []
 
@@ -156,9 +161,11 @@ def list_product_requests(
 def create_product_request(
     payload: ProductRequestCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "boss")),
+    current_user: User = Depends(require_roles("admin", "boss", "pending")),
 ):
-    is_boss_order = bool(current_user.role and current_user.role.name == "boss")
+    role_name = current_user.role.name if current_user.role else ""
+    is_boss_order = role_name == "boss"
+    is_user_order = role_name == "pending"
     assigned_manager: Optional[User] = None
     if is_boss_order:
         if payload.assigned_manager_id:
@@ -184,7 +191,7 @@ def create_product_request(
                 raise HTTPException(status_code=400, detail="Please select which Manager to send this order to")
             else:
                 raise HTTPException(status_code=400, detail="No active Manager assigned yet. Assign a Manager first.")
-    else:
+    elif not is_user_order:
         assigned_manager = current_user
 
     product, locations, total_avail, total_res, total_dmg = _inspect_internal_stock(
@@ -524,12 +531,47 @@ def issue_stock_for_request(
     }
 
 
+@router.post("/{request_id}/assign-manager")
+def assign_manager_to_request(
+    request_id: int,
+    payload: dict,
+    db: Session = Depends(get_db),
+    boss: User = Depends(require_roles("boss")),
+):
+    req = db.query(ProductRequest).filter(ProductRequest.id == request_id).first()
+    if not req:
+        raise HTTPException(status_code=404, detail="Product request not found")
+    mgr_id = payload.get("assigned_manager_id")
+    mgr = (
+        db.query(User)
+        .join(User.role)
+        .filter(User.id == mgr_id, Role.name == "admin", User.is_active == True)
+        .first()
+    )
+    if not mgr:
+        raise HTTPException(status_code=400, detail="Selected Manager not found or inactive")
+
+    req.assigned_manager_id = mgr.id
+    create_in_app_notification(
+        db,
+        user_id=mgr.id,
+        category="boss_goods_order",
+        title=f"Assigned Order {req.request_code}: {req.requested_product_name}",
+        message=f"Boss assigned {req.requested_quantity} x {req.requested_product_name} (from {req.requester_name}) to you.",
+        entity_type="product_request",
+        entity_id=req.id,
+    )
+    log_audit(db, actor=boss, action="request_manager_assigned", entity_type="product_request", entity_id=req.id, details={"manager_id": mgr.id})
+    db.commit()
+    return {"status": "assigned", "assigned_manager_id": mgr.id, "assigned_manager_name": mgr.full_name}
+
+
 @router.post("/{request_id}/message")
 async def send_request_message(
     request_id: int,
     payload: RequestMessagePayload,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "boss")),
+    current_user: User = Depends(require_roles("admin", "boss", "pending")),
 ):
     req = db.query(ProductRequest).filter(ProductRequest.id == request_id).first()
     if not req:
