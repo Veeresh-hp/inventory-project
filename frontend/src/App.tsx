@@ -18,6 +18,8 @@ import { SalesInvoicesPage } from "./pages/SalesInvoicesPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { ManagersPage } from "./pages/ManagersPage";
+import { CustomersPage } from "./pages/CustomersPage";
+import { StockMovementsPage } from "./pages/StockMovementsPage";
 
 function MainRouter() {
   const { user, loading } = useAuth();
@@ -64,7 +66,9 @@ function MainRouter() {
       )}
       {activeTab === "workflow" && <ProcurementWorkflowPage onNavigate={handleSelectTab} />}
       {activeTab === "inventory" && <InventoryPage initialStatusFilter={inventoryStatusFilter} />}
+      {activeTab === "stock_ledger" && <StockMovementsPage />}
       {activeTab === "sales" && <SalesInvoicesPage />}
+      {activeTab === "customers" && <CustomersPage />}
       {activeTab === "warehouses" && <WarehousesPage />}
       {activeTab === "vendors" && <VendorsPage />}
       {activeTab === "approvals" && <PurchaseRequestsPage onNavigate={setActiveTab} />}

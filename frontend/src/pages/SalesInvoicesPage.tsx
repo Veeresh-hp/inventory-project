@@ -4,7 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, downloadAuthenticatedFile } from "../lib/api";
 import { formatDateTime, formatINR } from "../lib/utils";
-import type { Product, Warehouse } from "../types/erp";
+import type { Customer, Product, Warehouse } from "../types/erp";
 import {
   Button,
   Card,
@@ -42,6 +42,8 @@ export function SalesInvoicesPage() {
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
   const [open, setOpen] = useState(false);
 
   const [form, setForm] = useState({
@@ -57,14 +59,16 @@ export function SalesInvoicesPage() {
   });
 
   const load = async () => {
-    const [sList, pList, wList] = await Promise.all([
+    const [sList, pList, wList, cList] = await Promise.all([
       apiRequest<SaleRow[]>("/api/sales"),
       apiRequest<Product[]>("/api/inventory/products"),
       apiRequest<Warehouse[]>("/api/warehouses"),
+      apiRequest<Customer[]>("/api/customers").catch(() => [] as Customer[]),
     ]);
     setSales(sList);
     setProducts(pList);
     setWarehouses(wList);
+    setCustomers(cList);
   };
 
   useEffect(() => {
@@ -80,6 +84,7 @@ export function SalesInvoicesPage() {
 
   const openModal = () => {
     const p = products[0];
+    setSelectedCustomerId("");
     setForm({
       product_id: String(p?.id || ""),
       storage_location_id: String(p?.locations[0]?.storage_location_id || allLocations[0]?.id || ""),
@@ -239,6 +244,34 @@ export function SalesInvoicesPage() {
               <Input type="number" step="0.1" value={form.gst_rate} onChange={(e) => setForm((f) => ({ ...f, gst_rate: e.target.value }))} />
             </div>
           </div>
+          {customers.length > 0 && (
+            <div>
+              <Label>Saved Customer (optional auto-fill)</Label>
+              <Select
+                value={selectedCustomerId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedCustomerId(id);
+                  const c = customers.find((item) => String(item.id) === id);
+                  if (c) {
+                    setForm((f) => ({
+                      ...f,
+                      customer_name: c.name,
+                      customer_phone: c.phone || "",
+                      customer_gst: c.gst_number || "",
+                    }));
+                  }
+                }}
+              >
+                <option value="">-- Enter customer manually --</option>
+                {customers.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} {c.phone ? `(${c.phone})` : ""}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Customer Name *</Label>

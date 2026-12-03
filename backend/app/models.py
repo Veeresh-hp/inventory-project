@@ -110,6 +110,7 @@ class Product(Base):
     sku: Mapped[str] = mapped_column(String(60), unique=True, index=True, nullable=False)
     name: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
     brand: Mapped[Optional[str]] = mapped_column(String(120))
+    image_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), nullable=False, index=True)
     description: Mapped[Optional[str]] = mapped_column(Text)
     specifications: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
@@ -178,6 +179,8 @@ class StockTransaction(Base):
     balance_after: Mapped[int] = mapped_column(Integer, nullable=False)
     reference_type: Mapped[Optional[str]] = mapped_column(String(50))
     reference_id: Mapped[Optional[int]] = mapped_column(Integer)
+    reference_code: Mapped[Optional[str]] = mapped_column(String(80))
+    counterparty_name: Mapped[Optional[str]] = mapped_column(String(180))
     performed_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     recipient_name: Mapped[Optional[str]] = mapped_column(String(150))
     reason: Mapped[str] = mapped_column(Text, nullable=False)
@@ -512,3 +515,33 @@ class SalesOrder(Base):
 
     product: Mapped["Product"] = relationship("Product")
     created_by: Mapped["User"] = relationship("User")
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    name: Mapped[str] = mapped_column(String(180), nullable=False, index=True)
+    phone: Mapped[Optional[str]] = mapped_column(String(40))
+    email: Mapped[Optional[str]] = mapped_column(String(255))
+    address: Mapped[Optional[str]] = mapped_column(Text)
+    gst_number: Mapped[Optional[str]] = mapped_column(String(30))
+    notes: Mapped[Optional[str]] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CompanySetting(Base):
+    __tablename__ = "company_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    company_name: Mapped[str] = mapped_column(String(180), default="SmartStock ERP", nullable=False)
+    logo_url: Mapped[Optional[str]] = mapped_column(Text)
+    address: Mapped[Optional[str]] = mapped_column(Text)
+    phone: Mapped[Optional[str]] = mapped_column(String(40))
+    email: Mapped[Optional[str]] = mapped_column(String(255))
+    currency_symbol: Mapped[str] = mapped_column(String(10), default="₹", nullable=False)
+    gst_number: Mapped[Optional[str]] = mapped_column(String(30))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

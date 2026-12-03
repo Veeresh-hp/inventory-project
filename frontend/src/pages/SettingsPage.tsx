@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { CheckCircle2, Database, Globe, KeyRound, Mail, MessageSquare, Shield } from "lucide-react";
+import { Building2, CheckCircle2, Database, Globe, KeyRound, Lock, Mail, MessageSquare, Shield } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest } from "../lib/api";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "../components/ui/primitives";
+import type { CompanySettings } from "../types/erp";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Textarea } from "../components/ui/primitives";
 
 interface IntegrationStatus {
   database: { mode: string; configured_postgresql: boolean; note: string };
@@ -25,8 +26,23 @@ export function SettingsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const isAdmin = user?.role.name === "admin";
+  const isBossOrManager = user?.role.name === "admin" || user?.role.name === "boss";
 
   const [status, setStatus] = useState<IntegrationStatus | null>(null);
+  const [companyForm, setCompanyForm] = useState<CompanySettings>({
+    company_name: "",
+    logo_url: "",
+    address: "",
+    phone: "",
+    email: "",
+    currency_symbol: "₹",
+    gst_number: "",
+  });
+  const [pwForm, setPwForm] = useState({
+    current_password: "",
+    new_password: "",
+    confirm_password: "",
+  });
   const [form, setForm] = useState({
     serpapi_key: "",
     rapidapi_key: "",
@@ -37,13 +53,60 @@ export function SettingsPage() {
   });
 
   const load = async () => {
-    const res = await apiRequest<IntegrationStatus>("/api/integrations/status");
+    const [res, comp] = await Promise.all([
+      apiRequest<IntegrationStatus>("/api/integrations/status"),
+      apiRequest<CompanySettings>("/api/integrations/company"),
+    ]);
     setStatus(res);
+    setCompanyForm({
+      company_name: comp.company_name || "SmartStock ERP",
+      logo_url: comp.logo_url || "",
+      address: comp.address || "",
+      phone: comp.phone || "",
+      email: comp.email || "",
+      currency_symbol: comp.currency_symbol || "₹",
+      gst_number: comp.gst_number || "",
+    });
   };
 
   useEffect(() => {
     void load();
   }, []);
+
+  const handleSaveCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiRequest("/api/integrations/company", {
+        method: "PUT",
+        body: JSON.stringify(companyForm),
+      });
+      toast("Company profile saved", companyForm.company_name, "success");
+      await load();
+    } catch (err) {
+      toast("Save failed", err instanceof Error ? err.message : "Error", "error");
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pwForm.new_password !== pwForm.confirm_password) {
+      toast("Passwords do not match", "Confirm your new password identically", "error");
+      return;
+    }
+    try {
+      await apiRequest("/api/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: pwForm.current_password,
+          new_password: pwForm.new_password,
+        }),
+      });
+      toast("Password changed", "Use your new password next time you sign in", "success");
+      setPwForm({ current_password: "", new_password: "", confirm_password: "" });
+    } catch (err) {
+      toast("Password update failed", err instanceof Error ? err.message : "Error", "error");
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,10 +137,133 @@ export function SettingsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold tracking-tight">Live APIs & System Settings</h1>
+        <h1 className="text-2xl font-bold tracking-tight">Settings, Company Profile & Security</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">
-          Connect real-time e-commerce price APIs (SerpAPI / RapidAPI), SMTP Email, and check Supabase status
+          Manage your password, organization branding (₹ INR default), live marketplace APIs, and database status
         </p>
+      </div>
+
+      <div className={`grid gap-5 ${isBossOrManager ? "lg:grid-cols-2" : "max-w-xl"}`}>
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2">
+            <Lock className="h-4 w-4 text-teal-600" />
+            <CardTitle>Change Password ({user?.email})</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleChangePassword} className="space-y-3">
+              <div>
+                <Label>Current Password *</Label>
+                <Input
+                  type="password"
+                  required
+                  value={pwForm.current_password}
+                  onChange={(e) => setPwForm((f) => ({ ...f, current_password: e.target.value }))}
+                />
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <Label>New Password *</Label>
+                  <Input
+                    type="password"
+                    minLength={6}
+                    required
+                    value={pwForm.new_password}
+                    onChange={(e) => setPwForm((f) => ({ ...f, new_password: e.target.value }))}
+                  />
+                </div>
+                <div>
+                  <Label>Confirm New Password *</Label>
+                  <Input
+                    type="password"
+                    minLength={6}
+                    required
+                    value={pwForm.confirm_password}
+                    onChange={(e) => setPwForm((f) => ({ ...f, confirm_password: e.target.value }))}
+                  />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Button type="submit">Update Password</Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+
+        {isBossOrManager && (
+          <Card>
+            <CardHeader className="flex flex-row items-center gap-2">
+              <Building2 className="h-4 w-4 text-teal-600" />
+              <CardTitle>Company Profile & Currency</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveCompany} className="space-y-3">
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2">
+                    <Label>Company Name *</Label>
+                    <Input
+                      required
+                      value={companyForm.company_name}
+                      onChange={(e) => setCompanyForm((f) => ({ ...f, company_name: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label>Currency</Label>
+                    <Input
+                      value={companyForm.currency_symbol}
+                      onChange={(e) => setCompanyForm((f) => ({ ...f, currency_symbol: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label>Phone</Label>
+                    <Input
+                      value={companyForm.phone || ""}
+                      onChange={(e) => setCompanyForm((f) => ({ ...f, phone: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label>Email</Label>
+                    <Input
+                      type="email"
+                      value={companyForm.email || ""}
+                      onChange={(e) => setCompanyForm((f) => ({ ...f, email: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label>Company Logo URL (optional)</Label>
+                    <Input
+                      placeholder="https://.../logo.png"
+                      value={companyForm.logo_url || ""}
+                      onChange={(e) => setCompanyForm((f) => ({ ...f, logo_url: e.target.value }))}
+                    />
+                  </div>
+                  <div>
+                    <Label>Company GSTIN</Label>
+                    <Input
+                      placeholder="29ABCDE1234F1Z5"
+                      value={companyForm.gst_number || ""}
+                      onChange={(e) => setCompanyForm((f) => ({ ...f, gst_number: e.target.value }))}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <Label>Registered Address</Label>
+                  <Textarea
+                    rows={2}
+                    value={companyForm.address || ""}
+                    onChange={(e) => setCompanyForm((f) => ({ ...f, address: e.target.value }))}
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <Button type="submit">Save Company Settings</Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {isAdmin && (

@@ -28,6 +28,11 @@ class UserStatusPayload(BaseModel):
     is_active: bool
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
 class RoleOut(BaseModel):
     id: int
     name: str
@@ -60,7 +65,7 @@ class TokenOut(BaseModel):
 # --- Categories, Warehouses, Locations ---
 class CategoryCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    code: str = Field(min_length=2, max_length=30)
+    code: Optional[str] = Field(default=None, max_length=30)
     description: Optional[str] = None
 
 
@@ -120,6 +125,7 @@ class ProductCreate(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     brand: Optional[str] = None
     category_id: int
+    image_url: Optional[str] = None
     description: Optional[str] = None
     specifications: dict[str, Any] = {}
     unit_of_measure: str = "pcs"
@@ -138,6 +144,7 @@ class ProductUpdate(BaseModel):
     name: Optional[str] = None
     brand: Optional[str] = None
     category_id: Optional[int] = None
+    image_url: Optional[str] = None
     description: Optional[str] = None
     specifications: Optional[dict[str, Any]] = None
     unit_of_measure: Optional[str] = None
@@ -165,6 +172,8 @@ class StockMovementCreate(BaseModel):
     )
     quantity: int = Field(gt=0)
     recipient_name: Optional[str] = None
+    counterparty_name: Optional[str] = None
+    reference_code: Optional[str] = None
     reason: str = Field(min_length=2)
     reference_type: Optional[str] = "manual"
     reference_id: Optional[int] = None
@@ -368,3 +377,32 @@ class SalesOrderCreate(BaseModel):
     customer_phone: Optional[str] = None
     customer_gst: Optional[str] = None
     payment_status: str = Field(default="paid", pattern="^(paid|unpaid)$")
+
+
+# --- Customers & Company Settings ---
+class CustomerCreate(BaseModel):
+    name: str = Field(min_length=2, max_length=180)
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    gst_number: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class CustomerUpdate(BaseModel):
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    address: Optional[str] = None
+    gst_number: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class CompanySettingsPayload(BaseModel):
+    company_name: str = Field(min_length=2, max_length=180)
+    logo_url: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    currency_symbol: str = Field(default="₹", max_length=10)
+    gst_number: Optional[str] = None

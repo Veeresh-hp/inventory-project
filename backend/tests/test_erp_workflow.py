@@ -377,3 +377,119 @@ def test_dynamic_signup_boss_assignment_and_manager_isolation(client: TestClient
     sourcing_after = client.get(f"/api/requests/{order_id}/sourcing", headers=priya_hdr).json()
     assert sourcing_after["internal_inventory"]["already_issued"] == avail
     assert sourcing_after["internal_inventory"]["shortage_quantity"] == 50 - avail
+
+
+def test_option_a_categories_customers_stock_refs_reports_and_settings(client: TestClient):
+    manager_hdr = _login(client, "manager@smartstock.erp", "Manager@123")
+    boss_hdr = _login(client, "boss@smartstock.erp", "Boss@123")
+
+    # 1. Category create, edit, and delete
+    cat_create = client.post(
+        "/api/inventory/categories",
+        headers=boss_hdr,
+        json={"name": "Networking Gear", "description": "Switches and routers"},
+    )
+    assert cat_create.status_code == 200, cat_create.text
+    cat_id = cat_create.json()["id"]
+
+    cat_patch = client.patch(
+        f"/api/inventory/categories/{cat_id}",
+        headers=manager_hdr,
+        json={"name": "Networking & WiFi", "description": "Routers"},
+    )
+    assert cat_patch.status_code == 200
+    assert cat_patch.json()["name"] == "Networking & WiFi"
+
+    # 2. Customer CRUD
+    cust_resp = client.post(
+        "/api/customers",
+        headers=manager_hdr,
+        json={
+            "name": "Apex Tech Buyers",
+            "phone": "+91 98111 22334",
+            "email": "orders@apextech.in",
+            "gst_number": "29AABCA1234F1Z5",
+        },
+    )
+    assert cust_resp.status_code == 200, cust_resp.text
+    cust_id = cust_resp.json()["id"]
+    assert any(c["name"] == "Apex Tech Buyers" for c in client.get("/api/customers?q=Apex", headers=manager_hdr).json())
+    assert client.patch(f"/api/customers/{cust_id}", headers=boss_hdr, json={"notes": "VIP client"}).status_code == 200
+    assert client.delete(f"/api/customers/{cust_id}", headers=manager_hdr).status_code == 200
+
+    # 3. Stock Inward with duplicate reference protection & Outward negative-stock guard
+    prods = client.get("/api/inventory/products", headers=manager_hdr).json()
+    whs = client.get("/api/warehouses", headers=manager_hdr).json()
+    prod_id = prods[0]["id"]
+    loc_id = whs[0]["locations"][0]["id"]
+
+    inward_ok = client.post(
+        "/api/inventory/movements",
+        headers=manager_hdr,
+        json={
+            "product_id": prod_id,
+            "storage_location_id": loc_id,
+            "transaction_type": "received",
+            "quantity": 5,
+            "counterparty_name": "Metro Wholesale",
+            "reference_code": "GRN-REF-1001",
+            "reason": "Option A stock inward",
+        },
+    )
+    assert inward_ok.status_code == 200, inward_ok.text
+
+    dup_ref = client.post(
+        "/api/inventory/movements",
+        headers=manager_hdr,
+        json={
+            "product_id": prod_id,
+            "storage_location_id": loc_id,
+            "transaction_type": "received",
+            "quantity": 2,
+            "counterparty_name": "Metro Wholesale",
+            "reference_code": "GRN-REF-1001",
+            "reason": "Duplicate invoice attempt",
+        },
+    )
+    assert dup_ref.status_code == 400
+
+    inward_list = client.get("/api/inventory/transactions?transaction_type=inward", headers=manager_hdr).json()
+    assert any(t.get("reference_code") == "GRN-REF-1001" for t in inward_list)
+
+    # 4. Dashboard summary includes categories, inward/outward totals, low_stock_list & recent_products
+    summary = client.get("/api/dashboard/summary", headers=boss_hdr).json()
+    assert "total_categories" in summary["kpis"]
+    assert summary["kpis"]["total_stock_inward"] >= 5
+    assert isinstance(summary.get("recent_products"), list)
+
+    # 5. Filtered reports (stock_inward & low_stock)
+    rep_in = client.get(f"/api/reports/preview/stock_inward?product_id={prod_id}&q=GRN-REF-1001", headers=manager_hdr)
+    assert rep_in.status_code == 200
+    assert len(rep_in.json()["rows"]) >= 1
+
+    rep_low = client.get("/api/reports/preview/low_stock", headers=manager_hdr)
+    assert rep_low.status_code == 200
+
+    # 6. Company Settings & Change Password
+    comp_put = client.put(
+        "/api/integrations/company",
+        headers=boss_hdr,
+        json={"company_name": "Veeresh Enterprises", "currency_symbol": "₹", "phone": "9999999999"},
+    )
+    assert comp_put.status_code == 200
+    assert client.get("/api/integrations/company", headers=manager_hdr).json()["company_name"] == "Veeresh Enterprises"
+
+    assert client.post(
+        "/api/auth/change-password",
+        headers=manager_hdr,
+        json={"current_password": "Manager@123", "new_password": "Manager@456"},
+    ).status_code == 200
+    new_hdr = _login(client, "manager@smartstock.erp", "Manager@456")
+    assert client.post(
+        "/api/auth/change-password",
+        headers=new_hdr,
+        json={"current_password": "Manager@456", "new_password": "Manager@123"},
+    ).status_code == 200
+
+    # Delete empty category succeeds
+    assert client.delete(f"/api/inventory/categories/{cat_id}", headers=boss_hdr).status_code == 200

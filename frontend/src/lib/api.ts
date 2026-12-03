@@ -94,9 +94,18 @@ export async function downloadAuthenticatedFile(path: string, filename: string):
   URL.revokeObjectURL(url);
 }
 
-export async function downloadReportFile(reportType: string, format: "csv" | "xlsx" | "pdf"): Promise<void> {
+export async function downloadReportFile(
+  reportType: string,
+  format: "csv" | "xlsx" | "pdf",
+  filters?: { start_date?: string; end_date?: string; product_id?: string | number; q?: string }
+): Promise<void> {
+  const params = new URLSearchParams({ file_format: format });
+  if (filters?.start_date) params.set("start_date", filters.start_date);
+  if (filters?.end_date) params.set("end_date", filters.end_date);
+  if (filters?.product_id) params.set("product_id", String(filters.product_id));
+  if (filters?.q) params.set("q", filters.q);
   return downloadAuthenticatedFile(
-    `/api/reports/download/${reportType}?file_format=${format}`,
+    `/api/reports/download/${reportType}?${params.toString()}`,
     `smartstock_${reportType}.${format}`
   );
 }

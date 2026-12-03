@@ -72,6 +72,7 @@ def _serialize_product(p: Product) -> dict:
         "brand": p.brand,
         "category_id": p.category_id,
         "category_name": p.category.name if p.category else "",
+        "image_url": p.image_url,
         "description": p.description,
         "specifications": p.specifications or {},
         "unit_of_measure": p.unit_of_measure,
@@ -99,21 +100,74 @@ def list_categories(db: Session = Depends(get_db), _user: User = Depends(get_cur
     return db.query(Category).order_by(Category.name.asc()).all()
 
 
+def _derive_cat_code(name: str, explicit_code: Optional[str]) -> str:
+    if explicit_code and explicit_code.strip():
+        return explicit_code.strip().upper()[:30]
+    cleaned = "".join(ch for ch in name.upper() if ch.isalnum())
+    return (cleaned[:10] or "CAT").ljust(3, "X")
+
+
 @router.post("/categories")
 def create_category(
     payload: CategoryCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_roles("admin")),
+    current_user: User = Depends(require_roles("admin", "boss")),
 ):
-    if db.query(Category).filter((Category.name == payload.name) | (Category.code == payload.code.upper())).first():
+    code = _derive_cat_code(payload.name, payload.code)
+    if db.query(Category).filter((Category.name == payload.name.strip()) | (Category.code == code)).first():
         raise HTTPException(status_code=400, detail="Category name or code already exists")
-    cat = Category(name=payload.name.strip(), code=payload.code.strip().upper(), description=payload.description)
+    cat = Category(name=payload.name.strip(), code=code, description=payload.description)
     db.add(cat)
     db.flush()
     log_audit(db, actor=current_user, action="category_created", entity_type="category", entity_id=cat.id)
     db.commit()
     db.refresh(cat)
     return cat
+
+
+@router.patch("/categories/{cat_id}")
+def update_category(
+    cat_id: int,
+    payload: CategoryCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "boss")),
+):
+    cat = db.query(Category).filter(Category.id == cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found")
+    code = _derive_cat_code(payload.name, payload.code) if payload.code is not None else cat.code
+    dup = (
+        db.query(Category)
+        .filter(Category.id != cat_id, (Category.name == payload.name.strip()) | (Category.code == code))
+        .first()
+    )
+    if dup:
+        raise HTTPException(status_code=400, detail="Another category already uses that name or code")
+    cat.name = payload.name.strip()
+    cat.code = code
+    cat.description = payload.description
+    log_audit(db, actor=current_user, action="category_updated", entity_type="category", entity_id=cat.id)
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+
+@router.delete("/categories/{cat_id}")
+def delete_category(
+    cat_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "boss")),
+):
+    cat = db.query(Category).filter(Category.id == cat_id).first()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found")
+    in_use = db.query(Product).filter(Product.category_id == cat_id, Product.is_active == True).count()
+    if in_use > 0:
+        raise HTTPException(status_code=400, detail=f"Cannot delete category: {in_use} active product(s) belong to it")
+    db.delete(cat)
+    log_audit(db, actor=current_user, action="category_deleted", entity_type="category", entity_id=cat_id)
+    db.commit()
+    return {"status": "deleted", "category_id": cat_id}
 
 
 @router.get("/products")
@@ -159,6 +213,7 @@ def create_product(
         name=payload.name.strip(),
         brand=payload.brand,
         category_id=payload.category_id,
+        image_url=payload.image_url,
         description=payload.description,
         specifications=payload.specifications,
         unit_of_measure=payload.unit_of_measure,
@@ -316,9 +371,29 @@ def execute_stock_movement(
     performed_by: User,
     reason: str,
     recipient_name: Optional[str] = None,
+    counterparty_name: Optional[str] = None,
     reference_type: str = "manual",
     reference_id: Optional[int] = None,
+    reference_code: Optional[str] = None,
 ) -> StockTransaction:
+    if reference_code and reference_code.strip():
+        clean_ref = reference_code.strip()
+        dup = (
+            db.query(StockTransaction)
+            .filter(
+                StockTransaction.product_id == product_id,
+                StockTransaction.transaction_type == transaction_type,
+                StockTransaction.reference_code == clean_ref,
+            )
+            .first()
+        )
+        if dup:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Duplicate transaction blocked: Reference '{clean_ref}' already recorded for this product ({dup.transaction_code}).",
+            )
+    else:
+        clean_ref = None
     product = db.query(Product).filter(Product.id == product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -384,8 +459,10 @@ def execute_stock_movement(
         balance_after=inv.available_qty,
         reference_type=reference_type,
         reference_id=reference_id,
+        reference_code=clean_ref,
         performed_by_id=performed_by.id,
         recipient_name=recipient_name,
+        counterparty_name=counterparty_name or recipient_name,
         reason=reason,
     )
     db.add(tx)
@@ -508,8 +585,10 @@ def record_stock_movement(
         performed_by=current_user,
         reason=payload.reason,
         recipient_name=payload.recipient_name,
+        counterparty_name=payload.counterparty_name or payload.recipient_name,
         reference_type=payload.reference_type or "manual",
         reference_id=payload.reference_id,
+        reference_code=payload.reference_code,
     )
     db.commit()
     return {"status": "recorded", "transaction_code": tx.transaction_code, "balance_after": tx.balance_after}
@@ -518,6 +597,7 @@ def record_stock_movement(
 @router.get("/transactions")
 def list_stock_transactions(
     product_id: Optional[int] = Query(default=None),
+    transaction_type: Optional[str] = Query(default=None),
     limit: int = Query(default=100, le=500),
     db: Session = Depends(get_db),
     _user: User = Depends(get_current_user),
@@ -530,6 +610,13 @@ def list_stock_transactions(
     )
     if product_id:
         query = query.filter(StockTransaction.product_id == product_id)
+    if transaction_type:
+        if transaction_type == "inward":
+            query = query.filter(StockTransaction.transaction_type.in_(["received", "returned"]))
+        elif transaction_type == "outward":
+            query = query.filter(StockTransaction.transaction_type.in_(["issued", "borrowed", "damaged", "expired"]))
+        else:
+            query = query.filter(StockTransaction.transaction_type == transaction_type)
     txs = query.order_by(StockTransaction.created_at.desc()).limit(limit).all()
     return [
         {
@@ -549,6 +636,8 @@ def list_stock_transactions(
             "balance_after": t.balance_after,
             "performed_by": t.performed_by.full_name if t.performed_by else "",
             "recipient_name": t.recipient_name,
+            "counterparty_name": t.counterparty_name or t.recipient_name,
+            "reference_code": t.reference_code,
             "reason": t.reason,
             "created_at": t.created_at,
         }

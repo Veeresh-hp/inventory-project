@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowDownUp, Crown, Edit3, FileText, Plus, QrCode, Search, Trash2 } from "lucide-react";
+import { ArrowDownUp, Crown, Edit3, FileText, FolderPlus, Plus, QrCode, Search, Trash2 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { apiRequest, downloadAuthenticatedFile } from "../lib/api";
@@ -41,7 +41,12 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
   const [search, setSearch] = useState("");
   const [catFilter, setCatFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState(initialStatusFilter);
-  const [activeSubTab, setActiveSubTab] = useState<"catalog" | "transactions">("catalog");
+  const [activeSubTab, setActiveSubTab] = useState<"catalog" | "transactions" | "categories">("catalog");
+
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<Category | null>(null);
+  const [catForm, setCatForm] = useState({ name: "", description: "" });
+  const [deleteCatTarget, setDeleteCatTarget] = useState<Category | null>(null);
 
   useEffect(() => {
     setStatusFilter(initialStatusFilter);
@@ -55,6 +60,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
     name: "",
     brand: "",
     category_id: "",
+    image_url: "",
     product_purpose: "for_sale",
     unit_of_measure: "pcs",
     standard_cost: "0",
@@ -123,6 +129,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
       name: "",
       brand: "",
       category_id: String(categories[0]?.id || ""),
+      image_url: "",
       product_purpose: "for_sale",
       unit_of_measure: "pcs",
       standard_cost: "0",
@@ -143,6 +150,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
       name: p.name,
       brand: p.brand || "",
       category_id: String(p.category_id),
+      image_url: p.image_url || "",
       product_purpose: p.product_purpose || "for_sale",
       unit_of_measure: p.unit_of_measure,
       standard_cost: String(p.standard_cost),
@@ -166,6 +174,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
             name: prodForm.name,
             brand: prodForm.brand || null,
             category_id: Number(prodForm.category_id),
+            image_url: prodForm.image_url.trim() || null,
             product_purpose: prodForm.product_purpose,
             unit_of_measure: prodForm.unit_of_measure,
             standard_cost: Number(prodForm.standard_cost),
@@ -185,6 +194,7 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
             name: prodForm.name,
             brand: prodForm.brand || null,
             category_id: Number(prodForm.category_id),
+            image_url: prodForm.image_url.trim() || null,
             product_purpose: prodForm.product_purpose,
             unit_of_measure: prodForm.unit_of_measure,
             standard_cost: Number(prodForm.standard_cost),
@@ -262,6 +272,53 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
     }
   };
 
+  const openCreateCat = () => {
+    setEditingCat(null);
+    setCatForm({ name: "", description: "" });
+    setCatModalOpen(true);
+  };
+
+  const openEditCat = (c: Category) => {
+    setEditingCat(c);
+    setCatForm({ name: c.name, description: c.description || "" });
+    setCatModalOpen(true);
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      if (editingCat) {
+        await apiRequest(`/api/inventory/categories/${editingCat.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(catForm),
+        });
+        toast("Category updated", catForm.name, "success");
+      } else {
+        await apiRequest("/api/inventory/categories", {
+          method: "POST",
+          body: JSON.stringify(catForm),
+        });
+        toast("Category created", catForm.name, "success");
+      }
+      setCatModalOpen(false);
+      await loadData();
+    } catch (err) {
+      toast("Category save failed", err instanceof Error ? err.message : "Error", "error");
+    }
+  };
+
+  const confirmDeleteCat = async () => {
+    if (!deleteCatTarget) return;
+    try {
+      await apiRequest(`/api/inventory/categories/${deleteCatTarget.id}`, { method: "DELETE" });
+      toast("Category deleted", deleteCatTarget.name, "success");
+      setDeleteCatTarget(null);
+      await loadData();
+    } catch (err) {
+      toast("Cannot delete category", err instanceof Error ? err.message : "Error", "error");
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -313,13 +370,22 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
             Products ({products.length})
           </Button>
           {!isUser && (
-            <Button
-              size="sm"
-              variant={activeSubTab === "transactions" ? "primary" : "outline"}
-              onClick={() => setActiveSubTab("transactions")}
-            >
-              Stock History ({transactions.length})
-            </Button>
+            <>
+              <Button
+                size="sm"
+                variant={activeSubTab === "categories" ? "primary" : "outline"}
+                onClick={() => setActiveSubTab("categories")}
+              >
+                Categories ({categories.length})
+              </Button>
+              <Button
+                size="sm"
+                variant={activeSubTab === "transactions" ? "primary" : "outline"}
+                onClick={() => setActiveSubTab("transactions")}
+              >
+                Stock History ({transactions.length})
+              </Button>
+            </>
           )}
         </div>
 
@@ -362,16 +428,25 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
               <Card key={p.id} className="flex flex-col justify-between">
                 <CardContent className="p-5 space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-mono text-xs text-slate-400">{p.sku}</span>
-                        {!isUser && <Badge tone={gBadge.tone}>{gBadge.label}</Badge>}
+                    <div className="flex items-start gap-3">
+                      {p.image_url && (
+                        <img
+                          src={p.image_url}
+                          alt={p.name}
+                          className="h-12 w-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                        />
+                      )}
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs text-slate-400">{p.sku}</span>
+                          {!isUser && <Badge tone={gBadge.tone}>{gBadge.label}</Badge>}
+                        </div>
+                        <h3 className="text-base font-bold mt-1">{p.name}</h3>
+                        <p className="text-xs text-slate-500">
+                          {p.brand || "Generic"} • {p.category_name} •{" "}
+                          <span className="capitalize">{p.product_purpose.replace("_", " ")}</span>
+                        </p>
                       </div>
-                      <h3 className="text-base font-bold mt-1">{p.name}</h3>
-                      <p className="text-xs text-slate-500">
-                        {p.brand || "Generic"} • {p.category_name} •{" "}
-                        <span className="capitalize">{p.product_purpose.replace("_", " ")}</span>
-                      </p>
                     </div>
                     <StatusBadge status={p.stock_status} />
                   </div>
@@ -489,6 +564,48 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
             );
           })}
         </div>
+      ) : activeSubTab === "categories" ? (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle>Product Categories ({categories.length})</CardTitle>
+            {(isManager || isBoss) && (
+              <Button size="sm" onClick={openCreateCat}>
+                <FolderPlus className="h-4 w-4" /> Add Category
+              </Button>
+            )}
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Category Name</th>
+                  <th className="px-4 py-3">Description</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {categories.map((c) => (
+                  <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <td className="px-4 py-3 font-semibold">{c.name}</td>
+                    <td className="px-4 py-3 text-xs text-slate-500">{c.description || "—"}</td>
+                    <td className="px-4 py-3 text-right">
+                      {(isManager || isBoss) && (
+                        <div className="inline-flex gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => openEditCat(c)}>
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => setDeleteCatTarget(c)}>
+                            <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
       ) : (
         <Card>
           <CardHeader>
@@ -618,6 +735,14 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
             )}
           </div>
           <div>
+            <Label>Product Image URL (optional)</Label>
+            <Input
+              placeholder="https://example.com/product.jpg"
+              value={prodForm.image_url}
+              onChange={(e) => setProdForm((f) => ({ ...f, image_url: e.target.value }))}
+            />
+          </div>
+          <div>
             <Label>Notes for Boss</Label>
             <Textarea value={prodForm.description} onChange={(e) => setProdForm((f) => ({ ...f, description: e.target.value }))} />
           </div>
@@ -722,6 +847,47 @@ export function InventoryPage({ initialStatusFilter = "" }: { initialStatusFilte
         title="Remove Product"
         message={`Deactivate '${deactivateTarget?.name}'?`}
         confirmLabel="Remove"
+        variant="danger"
+      />
+
+      {/* Category Add / Edit Modal */}
+      <Modal
+        open={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        title={editingCat ? `Edit Category: ${editingCat.name}` : "Add New Category"}
+      >
+        <form onSubmit={handleSaveCategory} className="space-y-3">
+          <div>
+            <Label>Category Name *</Label>
+            <Input
+              required
+              placeholder="e.g., Electronics, Furniture, Accessories"
+              value={catForm.name}
+              onChange={(e) => setCatForm((f) => ({ ...f, name: e.target.value }))}
+            />
+          </div>
+          <div>
+            <Label>Description</Label>
+            <Textarea
+              rows={2}
+              value={catForm.description}
+              onChange={(e) => setCatForm((f) => ({ ...f, description: e.target.value }))}
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCatModalOpen(false)}>Cancel</Button>
+            <Button type="submit">{editingCat ? "Save Category" : "Create Category"}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteCatTarget)}
+        onClose={() => setDeleteCatTarget(null)}
+        onConfirm={confirmDeleteCat}
+        title="Delete Category"
+        message={`Delete category '${deleteCatTarget?.name}'? Categories with active products cannot be deleted.`}
+        confirmLabel="Delete"
         variant="danger"
       />
     </div>

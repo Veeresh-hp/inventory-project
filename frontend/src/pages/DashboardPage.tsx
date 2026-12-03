@@ -54,6 +54,9 @@ interface DashboardSummary {
   kpis: {
     total_products: number;
     total_available_stock: number;
+    total_categories: number;
+    total_stock_inward: number;
+    total_stock_outward: number;
     low_stock_products: number;
     out_of_stock_products: number;
     total_warehouses: number;
@@ -64,6 +67,30 @@ interface DashboardSummary {
     total_procurement_expenses: number;
     estimated_savings: number;
   };
+  charts?: {
+    stock_movements: Array<{
+      date: string;
+      received: number;
+      issued: number;
+      damaged: number;
+    }>;
+  };
+  low_stock_list?: Array<{
+    id: number;
+    sku: string;
+    name: string;
+    available: number;
+    min_stock_level: number;
+    stock_status: string;
+  }>;
+  recent_products?: Array<{
+    id: number;
+    sku: string;
+    name: string;
+    category_name: string;
+    selling_price: number;
+    created_at: string;
+  }>;
   recent_product_requests: Array<{
     id: number;
     request_code: string;
@@ -305,7 +332,7 @@ export function DashboardPage({
     return <div className="py-16 text-center text-sm text-rose-500">Unable to load dashboard summary.</div>;
   }
 
-  const { kpis, recent_product_requests } = data;
+  const { kpis, recent_product_requests, charts, low_stock_list = [], recent_products = [] } = data;
   const pendingGuidanceCount = products.filter((p) => p.guidance_status === "pending_guidance").length;
   const approvedReadyPRs = purchaseRequests.filter((pr) => pr.status === "approved");
   const infoOrRejectedPRs = purchaseRequests.filter(
@@ -911,6 +938,37 @@ export function DashboardPage({
         )}
       </div>
 
+      {/* Secondary Stock Inward / Outward / Category Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <button
+          type="button"
+          onClick={() => onNavigate("inventory")}
+          className="text-left rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm hover:border-teal-500 transition-all dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="text-xs font-medium text-slate-500">Total Categories</div>
+          <div className="mt-1 text-xl font-bold">{kpis.total_categories ?? 0}</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">Active product groups</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate("stock_ledger")}
+          className="text-left rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm hover:border-emerald-500 transition-all dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="text-xs font-medium text-slate-500">Total Stock Inward</div>
+          <div className="mt-1 text-xl font-bold text-emerald-600">+{kpis.total_stock_inward ?? 0} units</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">Received &amp; returned</div>
+        </button>
+        <button
+          type="button"
+          onClick={() => onNavigate("stock_ledger")}
+          className="text-left rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm hover:border-rose-500 transition-all dark:border-slate-800 dark:bg-slate-900"
+        >
+          <div className="text-xs font-medium text-slate-500">Total Stock Outward</div>
+          <div className="mt-1 text-xl font-bold text-rose-600">-{kpis.total_stock_outward ?? 0} units</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">Issued &amp; sales dispatches</div>
+        </button>
+      </div>
+
       {/* Boss Executive Financial & Approval Charts OR Manager Live SerpAPI Charts */}
       {role === "boss" ? (
         <Card>
@@ -1099,6 +1157,94 @@ export function DashboardPage({
         </Card>
         )
       )}
+
+      {/* Stock Inward vs Outward Trend + Low Stock & Recent Products */}
+      <div className="grid lg:grid-cols-3 gap-4">
+        <Card className="lg:col-span-2">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div>
+              <CardTitle className="text-base">Stock Inward vs Outward</CardTitle>
+              <p className="text-xs text-slate-500 mt-0.5">Daily warehouse unit receipts vs dispatches</p>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => onNavigate("stock_ledger")}>
+              Stock Ledger <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {!charts?.stock_movements || charts.stock_movements.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-400">
+                No inward or outward transactions recorded yet.
+              </div>
+            ) : (
+              <div className="h-56">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={charts.stock_movements}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                    <YAxis tick={{ fontSize: 11 }} />
+                    <Tooltip />
+                    <Legend wrapperStyle={{ fontSize: 11 }} />
+                    <Bar dataKey="received" name="Inward (+)" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={32} />
+                    <Bar dataKey="issued" name="Outward (-)" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={32} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between py-3">
+              <CardTitle className="text-sm">Low Stock Alerts ({low_stock_list.length})</CardTitle>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => (onNavigateInventoryFilter ? onNavigateInventoryFilter("low_stock") : onNavigate("inventory"))}
+              >
+                View
+              </Button>
+            </CardHeader>
+            <CardContent className="pt-0 space-y-2 text-xs">
+              {low_stock_list.length === 0 ? (
+                <div className="text-slate-400 py-2">All stocked items are above minimum thresholds.</div>
+              ) : (
+                low_stock_list.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5 last:border-0">
+                    <div className="truncate pr-2">
+                      <div className="font-semibold truncate">{item.name}</div>
+                      <div className="text-[10px] font-mono text-slate-400">{item.sku} • Min {item.min_stock_level}</div>
+                    </div>
+                    <Badge tone={item.available <= 0 ? "danger" : "warning"}>{item.available} left</Badge>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between py-3">
+              <CardTitle className="text-sm">Recently Added Products</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => onNavigate("inventory")}>Catalog</Button>
+            </CardHeader>
+            <CardContent className="pt-0 space-y-2 text-xs">
+              {recent_products.length === 0 ? (
+                <div className="text-slate-400 py-2">No products created yet.</div>
+              ) : (
+                recent_products.map((rp) => (
+                  <div key={rp.id} className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5 last:border-0">
+                    <div className="truncate pr-2">
+                      <div className="font-semibold truncate">{rp.name}</div>
+                      <div className="text-[10px] text-slate-400">{rp.category_name} • {rp.sku}</div>
+                    </div>
+                    <span className="font-mono font-semibold text-teal-600">{formatINR(rp.selling_price)}</span>
+                  </div>
+                ))
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
 
       {/* All Products & Stock Overview Table */}
       <Card>

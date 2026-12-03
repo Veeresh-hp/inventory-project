@@ -11,6 +11,7 @@ from .models import Category, Product, PurchaseOrder, Role, StorageLocation, Use
 from .routers import (
     auth,
     comparisons,
+    customers,
     dashboard,
     integrations,
     inventory,
@@ -26,11 +27,10 @@ from .routers.inventory import execute_stock_movement
 from .seed import seed_database
 
 
-def _ensure_sqlite_columns():
-    if not settings.effective_database_url.startswith("sqlite"):
-        return
+def _ensure_schema_columns():
     insp = inspect(engine)
-    if "products" in insp.get_table_names():
+    tables = set(insp.get_table_names())
+    if "products" in tables:
         cols = {c["name"] for c in insp.get_columns("products")}
         with engine.begin() as conn:
             if "selling_price" not in cols:
@@ -41,11 +41,20 @@ def _ensure_sqlite_columns():
                 conn.execute(text("ALTER TABLE products ADD COLUMN guidance_status VARCHAR(30) NOT NULL DEFAULT 'pending_guidance'"))
             if "boss_guidance" not in cols:
                 conn.execute(text("ALTER TABLE products ADD COLUMN boss_guidance TEXT"))
-    if "product_requests" in insp.get_table_names():
+            if "image_url" not in cols:
+                conn.execute(text("ALTER TABLE products ADD COLUMN image_url TEXT"))
+    if "product_requests" in tables:
         pr_cols = {c["name"] for c in insp.get_columns("product_requests")}
         with engine.begin() as conn:
             if "assigned_manager_id" not in pr_cols:
                 conn.execute(text("ALTER TABLE product_requests ADD COLUMN assigned_manager_id INTEGER"))
+    if "stock_transactions" in tables:
+        st_cols = {c["name"] for c in insp.get_columns("stock_transactions")}
+        with engine.begin() as conn:
+            if "reference_code" not in st_cols:
+                conn.execute(text("ALTER TABLE stock_transactions ADD COLUMN reference_code VARCHAR(80)"))
+            if "counterparty_name" not in st_cols:
+                conn.execute(text("ALTER TABLE stock_transactions ADD COLUMN counterparty_name VARCHAR(180)"))
 
 
 def _ensure_pending_role(db):
@@ -125,7 +134,7 @@ def _sync_unlinked_received_pos(db):
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
-    _ensure_sqlite_columns()
+    _ensure_schema_columns()
     db = SessionLocal()
     try:
         seed_database(db)
@@ -164,6 +173,7 @@ app.include_router(notifications.router)
 app.include_router(reports.router)
 app.include_router(integrations.router)
 app.include_router(sales.router)
+app.include_router(customers.router)
 
 
 @app.get("/api/health")

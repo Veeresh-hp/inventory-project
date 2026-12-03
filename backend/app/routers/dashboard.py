@@ -54,6 +54,7 @@ def get_dashboard_summary(
 
     total_warehouses = db.query(Warehouse).filter(Warehouse.is_active == True).count()
     total_vendors = db.query(Vendor).filter(Vendor.is_active == True).count()
+    total_categories = db.query(Category).count()
 
     pr_query = db.query(PurchaseRequest)
     po_query = db.query(PurchaseOrder).filter(PurchaseOrder.status != "cancelled")
@@ -95,6 +96,10 @@ def get_dashboard_summary(
 
     # Stock movement summary by day/type
     txs = db.query(StockTransaction).order_by(StockTransaction.created_at.asc()).all()
+    total_stock_inward = sum(t.quantity for t in txs if t.transaction_type in ("received", "returned"))
+    total_stock_outward = sum(
+        t.quantity for t in txs if t.transaction_type in ("issued", "borrowed", "damaged", "expired")
+    )
     movement_map: dict[str, dict] = defaultdict(lambda: {"date": "", "received": 0, "issued": 0, "damaged": 0})
     for tx in txs:
         dt = tx.created_at or datetime.now(timezone.utc)
@@ -200,6 +205,9 @@ def get_dashboard_summary(
             "out_of_stock_products": out_of_stock_count,
             "total_warehouses": total_warehouses,
             "total_vendors": total_vendors,
+            "total_categories": total_categories,
+            "total_stock_inward": total_stock_inward,
+            "total_stock_outward": total_stock_outward,
             "pending_purchase_requests": pending_prs,
             "approved_purchase_requests": approved_prs,
             "rejected_purchase_requests": rejected_prs,
@@ -214,6 +222,28 @@ def get_dashboard_summary(
             "approval_status": approval_status_chart,
             "product_comparisons": product_comparisons,
         },
+        "low_stock_list": [
+            {
+                "id": p.id,
+                "sku": p.sku,
+                "name": p.name,
+                "available": sum(inv.available_qty for inv in p.inventory_records),
+                "min_stock_level": p.min_stock_level,
+            }
+            for p in products
+            if sum(inv.available_qty for inv in p.inventory_records) <= p.min_stock_level
+        ][:8],
+        "recent_products": [
+            {
+                "id": p.id,
+                "sku": p.sku,
+                "name": p.name,
+                "category_name": p.category.name if p.category else "",
+                "selling_price": float(p.selling_price),
+                "available": sum(inv.available_qty for inv in p.inventory_records),
+            }
+            for p in sorted(products, key=lambda x: x.id, reverse=True)[:5]
+        ],
         "recent_product_requests": [
             {
                 "id": r.id,

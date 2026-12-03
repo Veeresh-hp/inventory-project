@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  ArrowLeftRight,
   BarChart3,
   Bell,
   Boxes,
@@ -14,6 +15,7 @@ import {
   PackageCheck,
   Receipt,
   Search,
+  Settings,
   ShieldCheck,
   Sun,
   Tag,
@@ -34,7 +36,9 @@ export type NavTab =
   | "managers"
   | "workflow"
   | "inventory"
+  | "stock_ledger"
   | "sales"
+  | "customers"
   | "warehouses"
   | "vendors"
   | "approvals"
@@ -59,12 +63,15 @@ const NAV_ITEMS: NavItem[] = [
   { id: "workflow", label: "Live Price Compare", icon: Tag, roles: ["admin"] },
   { id: "approvals", label: "Boss Approvals", bossLabel: "Approval Queue", icon: ClipboardCheck, roles: ["admin", "boss"] },
   { id: "inventory", label: "Products & Guidance", bossLabel: "Catalog & Guidance", userLabel: "Products Catalog", icon: Boxes, roles: ["admin", "boss", "pending"] },
+  { id: "stock_ledger", label: "Stock In & Out", bossLabel: "Stock In & Out", icon: ArrowLeftRight, roles: ["admin", "boss"] },
   { id: "sales", label: "Sales & GST Invoice", bossLabel: "Sales & GST Revenue", icon: Receipt, roles: ["admin", "boss"] },
+  { id: "customers", label: "Customers", bossLabel: "Customers", icon: UserRound, roles: ["admin", "boss"] },
   { id: "vendors", label: "Suppliers", icon: Truck, roles: ["admin"] },
   { id: "orders", label: "Orders & Receiving", bossLabel: "POs & Spend", icon: PackageCheck, roles: ["admin", "boss"] },
   { id: "warehouses", label: "Warehouse Racks", icon: Building2, roles: ["admin"] },
   { id: "reports", label: "Reports", bossLabel: "Executive Reports", icon: FileSpreadsheet, roles: ["admin", "boss"] },
   { id: "notifications", label: "Alerts", bossLabel: "Boss Inbox & Alerts", userLabel: "My Alerts", icon: Bell, roles: ["admin", "boss", "pending"] },
+  { id: "settings", label: "Settings", bossLabel: "Settings", userLabel: "Settings", icon: Settings, roles: ["admin", "boss", "pending"] },
 ];
 
 const ROLE_META = {

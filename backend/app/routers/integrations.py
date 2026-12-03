@@ -2,10 +2,14 @@ from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, require_roles
 from ..config import settings
-from ..models import User
+from ..database import get_db
+from ..models import CompanySetting, User
+from ..schemas import CompanySettingsPayload
+from ..services.audit import log_audit
 from ..services.marketplace import get_marketplace_adapter_status
 from ..services.notifications import get_notification_channel_status
 
@@ -91,4 +95,59 @@ def configure_integrations(
         "status": "updated",
         "marketplace_apis": get_marketplace_adapter_status(),
         "communication_channels": get_notification_channel_status(),
+    }
+
+
+@router.get("/company")
+def get_company_settings(db: Session = Depends(get_db), _user: User = Depends(get_current_user)):
+    row = db.query(CompanySetting).first()
+    if not row:
+        return {
+            "company_name": "SmartStock ERP",
+            "logo_url": "",
+            "address": "",
+            "phone": "",
+            "email": "",
+            "currency_symbol": "₹",
+            "gst_number": "",
+        }
+    return {
+        "company_name": row.company_name,
+        "logo_url": row.logo_url or "",
+        "address": row.address or "",
+        "phone": row.phone or "",
+        "email": row.email or "",
+        "currency_symbol": row.currency_symbol or "₹",
+        "gst_number": row.gst_number or "",
+    }
+
+
+@router.put("/company")
+def update_company_settings(
+    payload: CompanySettingsPayload,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "boss")),
+):
+    row = db.query(CompanySetting).first()
+    if not row:
+        row = CompanySetting(company_name=payload.company_name.strip())
+        db.add(row)
+    row.company_name = payload.company_name.strip()
+    row.logo_url = payload.logo_url
+    row.address = payload.address
+    row.phone = payload.phone
+    row.email = payload.email
+    row.currency_symbol = payload.currency_symbol or "₹"
+    row.gst_number = payload.gst_number
+    log_audit(db, actor=current_user, action="company_settings_updated", entity_type="company_settings", entity_id=row.id or 1)
+    db.commit()
+    db.refresh(row)
+    return {
+        "company_name": row.company_name,
+        "logo_url": row.logo_url or "",
+        "address": row.address or "",
+        "phone": row.phone or "",
+        "email": row.email or "",
+        "currency_symbol": row.currency_symbol,
+        "gst_number": row.gst_number or "",
     }

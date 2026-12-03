@@ -90,6 +90,7 @@ export interface Product {
   brand?: string | null;
   category_id: number;
   category_name: string;
+  image_url?: string | null;
   description?: string | null;
   specifications: Record<string, unknown>;
   unit_of_measure: string;
@@ -124,8 +125,31 @@ export interface StockTransaction {
   balance_after: number;
   performed_by: string;
   recipient_name?: string | null;
+  counterparty_name?: string | null;
+  reference_code?: string | null;
   reason: string;
   created_at: string;
+}
+
+export interface Customer {
+  id: number;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  gst_number?: string | null;
+  notes?: string | null;
+  created_at?: string;
+}
+
+export interface CompanySettings {
+  company_name: string;
+  logo_url?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  currency_symbol: string;
+  gst_number?: string;
 }
 
 export interface Vendor {
